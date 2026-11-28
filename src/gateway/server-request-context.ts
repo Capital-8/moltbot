@@ -54,6 +54,7 @@ type GatewayRequestContextRuntime = Pick<
   | "forwardSystemAgentApprovalResolved"
   | "execApprovalIosPushDelivery"
   | "approvalWebPushDelivery"
+  | "approvalChannelDelivery"
   | "pluginApprovalIosPushDelivery"
   | "pluginApprovalManager"
   | "placementStandingGrants"
@@ -339,6 +340,7 @@ export function createGatewayRequestContext(
     forwardSystemAgentApprovalResolved: runtime.forwardSystemAgentApprovalResolved,
     execApprovalIosPushDelivery: runtime.execApprovalIosPushDelivery,
     approvalWebPushDelivery: runtime.approvalWebPushDelivery,
+    approvalChannelDelivery: runtime.approvalChannelDelivery,
     pluginApprovalIosPushDelivery: runtime.pluginApprovalIosPushDelivery,
     pluginApprovalManager: runtime.pluginApprovalManager,
     placementStandingGrants: runtime.placementStandingGrants,
