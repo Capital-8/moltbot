@@ -21,6 +21,8 @@ import {
   type NativeExecApprovalsSnapshot,
 } from "../../lib/nodes/page-operations.ts";
 import { t, registerEnglishCatalog } from "../../lib/reactive/i18n.ts";
+import { gatewayCommandDefaults } from "../config/gateway-command-defaults.ts";
+import { resolveGatewayExecPolicy } from "../config/security-model.ts";
 import {
   createSettingsTargetId,
   createSettingsTargetReveal,
@@ -154,6 +156,12 @@ export function resolveExecApprovalsState(input: DevicesProps) {
     nativePolicy,
     form,
     reported: fileSnapshot?.resolvedDefaults,
+    gatewayDefaults:
+      target === "gateway"
+        ? gatewayCommandDefaults(
+            resolveGatewayExecPolicy(input.savedConfig, input.gatewayHostDefaults),
+          )
+        : null,
     agents: resolveExecApprovalsAgents(input.configForm, form),
     target,
     targetNodeId,
@@ -180,6 +188,14 @@ export function ExecApprovals(props: ExecApprovalsState) {
           description={t("devices.execApprovals.subtitlePrefix")}
         >
           <HostRow {...props} />
+          {props.gatewayDefaults ? (
+            <SettingsRow
+              info
+              title={props.gatewayDefaults.title}
+              description={props.gatewayDefaults.description}
+              control={<SettingsValue value={props.gatewayDefaults.value} />}
+            />
+          ) : undefined}
           {props.nativePolicy ? (
             <NativeExecApprovals snapshot={props.nativePolicy} />
           ) : props.ready ? (
@@ -659,7 +675,16 @@ function SaveRow(props: ExecApprovalsState & { targetReady: boolean }) {
           class="device-policy__save"
           description={
             saved() ? (
-              <SettingsStatus kind="ok" label={t("devices.execApprovals.saved")} />
+              <SettingsStatus
+                kind="ok"
+                label={
+                  props.gatewayDefaults
+                    ? t("devices.execApprovals.savedWithDefault", {
+                        value: props.gatewayDefaults.value,
+                      })
+                    : t("devices.execApprovals.saved")
+                }
+              />
             ) : (
               <>
                 {t("common.unsavedChanges")}
