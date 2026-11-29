@@ -2,7 +2,7 @@
 import { render } from "@solidjs/web";
 import type { ControlUiView } from "openclaw/plugin-sdk/control-ui";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
-import { createSignal, Show } from "solid-js";
+import { createSignal, Match, Show, Switch } from "solid-js";
 import { AgentPicker } from "../../components/host-components.tsx";
 import { icons } from "../../components/icons.tsx";
 import { WorkboardBoardGlyph } from "../../components/workboard-board-glyph.tsx";
@@ -86,6 +86,7 @@ export function createWorkboardPage(
     type PagePresentation = {
       workboardProps: WorkboardProps & { onRefresh: () => void };
       selectedBoard: (typeof state.boards)[number] | null | undefined;
+      boardUnavailable: boolean;
       boards: typeof state.boards;
       boardDraft: BoardDraft | null;
       revision: number;
@@ -101,7 +102,8 @@ export function createWorkboardPage(
     // Card reloads cannot clear an unresolved agent/session metadata failure.
     let metadataError: string | null = null;
     let observedScope: string | null | undefined;
-    let redirectedBoard = "";
+    const routeBoardId = () =>
+      context.props.boardId || context.props.boardFilter || WORKBOARD_ALL_BOARDS_FILTER;
     const client = host;
     const state = workboard.state;
     const publishPresentation = () => {
@@ -183,8 +185,7 @@ export function createWorkboardPage(
       const defaultId = host.agents.defaultId;
       const defaultAgentId = defaultId ?? host.connection.assistantAgentId;
       const agentsList = defaultId === null ? null : { defaultId, agents: [...agents] };
-      const boardId =
-        context.props.boardId || context.props.boardFilter || WORKBOARD_ALL_BOARDS_FILTER;
+      const boardId = routeBoardId();
       const scope = host.agents.scopeId;
       if (observedScope !== scope) {
         observedScope = scope;
@@ -198,22 +199,6 @@ export function createWorkboardPage(
         }
         state.boardFilter = boardId;
         reconcileCardOverlays(state, (card) => matchesBoardFilter(card, boardId));
-      }
-      if (
-        context.presented &&
-        boardId !== WORKBOARD_ALL_BOARDS_FILTER &&
-        workboard.boardsReady &&
-        !state.boards.some((board) => board.id === boardId)
-      ) {
-        if (redirectedBoard !== boardId) {
-          redirectedBoard = boardId;
-          host.navigation.openPage(workboardPageTarget(), {
-            replace: true,
-            preserveSearch: true,
-          });
-        }
-      } else {
-        redirectedBoard = "";
       }
       const selectedBoard =
         boardId === WORKBOARD_ALL_BOARDS_FILTER
@@ -340,6 +325,7 @@ export function createWorkboardPage(
       setPresentation({
         workboardProps,
         selectedBoard,
+        boardUnavailable: selectedBoard === undefined && workboard.boardsReady,
         boards: state.boards,
         boardDraft,
         revision: ++revision,
@@ -487,8 +473,7 @@ export function createWorkboardPage(
         <Show when={presentation()}>
           {(current) => (
             <>
-              <Show
-                when={current().selectedBoard?.kind === "sessions"}
+              <Switch
                 fallback={
                   <WorkboardView
                     {...current().workboardProps}
@@ -501,31 +486,54 @@ export function createWorkboardPage(
                   />
                 }
               >
-                <SessionsBoard
-                  board={current().selectedBoard!}
-                  boards={current().boards}
-                  controller={sessionsBoard}
-                  host={host}
-                  revision={current().revision}
-                  heading={<PageHeading />}
-                  scopeControl={<ScopeControl />}
-                  pageError={current().workboardProps.pageError ?? undefined}
-                  overlayOpen={Boolean(current().boardDraft)}
-                  onNewBoard={() => {
-                    boardDraft = createNewBoardDraft();
-                    publishPresentation();
-                  }}
-                  onEditBoard={() => editBoard(current().selectedBoard!, true)}
-                  onBoardChange={(boardFilter) =>
-                    host.navigation.openPage(workboardPageTarget(boardFilter), {
-                      replace: true,
-                      preserveSearch: true,
-                    })
-                  }
-                />
-              </Show>
+                <Match when={current().boardUnavailable}>
+                  <section class="workboard">
+                    <header class="workboard-heading">
+                      <PageHeading />
+                    </header>
+                    <div class="workboard-empty-state">
+                      <strong role="status">{t("workboard.boardUnavailable")}</strong>
+                      <a
+                        class="btn"
+                        ref={(element) => {
+                          focusTarget = element;
+                        }}
+                        href={host.navigation.pageHref(workboardPageTarget(), {
+                          preserveSearch: true,
+                        })}
+                      >
+                        {t("workboard.viewAllBoards")}
+                      </a>
+                    </div>
+                  </section>
+                </Match>
+                <Match when={current().selectedBoard?.kind === "sessions"}>
+                  <SessionsBoard
+                    board={current().selectedBoard!}
+                    boards={current().boards}
+                    controller={sessionsBoard}
+                    host={host}
+                    revision={current().revision}
+                    heading={<PageHeading />}
+                    scopeControl={<ScopeControl />}
+                    pageError={current().workboardProps.pageError ?? undefined}
+                    overlayOpen={Boolean(current().boardDraft)}
+                    onNewBoard={() => {
+                      boardDraft = createNewBoardDraft();
+                      publishPresentation();
+                    }}
+                    onEditBoard={() => editBoard(current().selectedBoard!, true)}
+                    onBoardChange={(boardFilter) =>
+                      host.navigation.openPage(workboardPageTarget(boardFilter), {
+                        replace: true,
+                        preserveSearch: true,
+                      })
+                    }
+                  />
+                </Match>
+              </Switch>
               {/* Keyed: one draft object lives for one dialog, so closing never reads a cleared draft. */}
-              <Show when={current().boardDraft} keyed>
+              <Show when={!current().boardUnavailable && current().boardDraft} keyed>
                 {(draft) => (
                   <BoardModal
                     draft={draft}
@@ -598,7 +606,12 @@ export function createWorkboardPage(
       synchronizeConnection();
       publishPresentation();
     });
-    const unsubscribeState = workboard.subscribe(publishPresentation);
+    const unsubscribeState = workboard.subscribe((deletedBoardId) => {
+      if (context.presented && deletedBoardId === routeBoardId()) {
+        host.navigation.openPage(workboardPageTarget(), { replace: true, preserveSearch: true });
+      }
+      publishPresentation();
+    });
     const unsubscribeEvents = host.onEvent(WORKBOARD_CHANGED_EVENT, (payload) => {
       if (!disposed && connected && context.presented && !sessionsBoard.hasCurrent(payload)) {
         handleWorkboardChanged(workboard, payload);
