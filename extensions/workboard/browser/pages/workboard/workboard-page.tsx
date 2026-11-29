@@ -378,7 +378,7 @@ export function createWorkboardPage(
           }}
         >
           <div class="page-title workboard-page-title">
-            <Show when={board()}>
+            <Show when={board()?.icon ? board() : undefined}>
               {(selected) => (
                 <WorkboardBoardGlyph board={selected()} class="workboard-board-glyph--header" />
               )}
@@ -608,7 +608,10 @@ export function createWorkboardPage(
     });
     const unsubscribeState = workboard.subscribe((deletedBoardId) => {
       if (context.presented && deletedBoardId === routeBoardId()) {
-        host.navigation.openPage(workboardPageTarget(), { replace: true, preserveSearch: true });
+        host.navigation.openPage(
+          workboardPageTarget(state.boards.find((board) => !board.archivedAt)?.id),
+          { replace: true, preserveSearch: true },
+        );
       }
       publishPresentation();
     });
