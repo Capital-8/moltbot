@@ -20,6 +20,7 @@ import { resolveControlUiWebPushUrl } from "./control-ui-shared.js";
 import {
   canNotificationRecipientReceive,
   currentNotificationRecipientProfileId,
+  readNotificationAgentName,
   readNotificationSessionLabel,
   resolveNotificationPath,
 } from "./notification-authority.js";
@@ -82,6 +83,7 @@ export function createWebPushNotificationDestination(
             // Only an unambiguous session can be matched against one device's viewer declarations.
             const viewedSessionKey = sessionKeys.length === 1 ? sessionKeys[0] : undefined;
             const agentIcon = currentWebPushAgentIcon(cfg, preparedIcon);
+            const agentName = readNotificationAgentName(intent, cfg);
             let sessionLabel: { value: string | undefined } | undefined;
             const recipients: Array<{
               preferences: (typeof targets)[number]["preferences"];
@@ -156,7 +158,7 @@ export function createWebPushNotificationDestination(
                   const copy = renderNotificationCopy(
                     intent,
                     preferences.detailLevel,
-                    label,
+                    { sessionLabel: label, agentName },
                     summary,
                   );
                   const prefix = preferences.label ? `${preferences.label} · ` : "";
