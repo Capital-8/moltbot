@@ -100,7 +100,7 @@ export function createWebPushNotificationDestination(
               if (
                 !webPushCategoryEnabled(preferences, intent.category) ||
                 isWebPushQuietHours(preferences) ||
-                !webPushAgentAllowed(preferences, agentId)
+                !(intent.accountWide || webPushAgentAllowed(preferences, agentId))
               ) {
                 continue;
               }
