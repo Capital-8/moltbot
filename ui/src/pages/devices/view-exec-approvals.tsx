@@ -21,12 +21,12 @@ import {
   type NativeExecApprovalsSnapshot,
 } from "../../lib/nodes/page-operations.ts";
 import { t, registerEnglishCatalog } from "../../lib/reactive/i18n.ts";
-import { gatewayCommandDefaults } from "../config/gateway-command-defaults.ts";
-import { resolveGatewayExecPolicy } from "../config/security-model.ts";
 import {
   createSettingsTargetId,
   createSettingsTargetReveal,
 } from "../../lib/reactive/settings-target-arrival.ts";
+import { gatewayCommandDefaults } from "../config/gateway-command-defaults.ts";
+import { resolveGatewayExecPolicy } from "../config/security-model.ts";
 import {
   agentDisplayName,
   DeviceDisclosure,
