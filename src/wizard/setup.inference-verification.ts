@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { findNormalizedProviderValue } from "@openclaw/model-catalog-core/provider-id";
 // Setup inference verification owns the shared verify/repair loop used by onboarding imports.
 import { resolveAmbientOwnerAgentId } from "../agents/agent-scope-config.js";
 import {
@@ -406,12 +407,21 @@ export async function offerLiveModelVerification(params: {
       return { config: params.config, attempted: true, persisted: false, verified: false };
     }
 
+    // Retry with the authored model rows, not discoveries made by the failed attempt.
+    // Keep its connection settings and saved credentials available for the next verification.
+    let retryConfig = params.config;
+    if (params.baseConfig && retryConfig.models?.providers) {
+      const providers = { ...retryConfig.models.providers };
+      for (const [id, provider] of Object.entries(providers)) {
+        if (provider.models?.length) {
+          const original = findNormalizedProviderValue(params.baseConfig.models?.providers, id);
+          providers[id] = { ...provider, models: original?.models ?? [] };
+        }
+      }
+      retryConfig = { ...retryConfig, models: { ...retryConfig.models, providers } };
+    }
     candidate = await runSetupModelAuthStep({
-      // A replacement starts with the original declarations, not metadata from the failed
-      // candidate. Keep the new agent and gateway choices; keeping the candidate uses it intact.
-      config: params.baseConfig
-        ? { ...params.config, models: params.baseConfig.models }
-        : params.config,
+      config: retryConfig,
       stagedCandidate: candidate,
       opts: { ...params.opts, authChoice: undefined },
       prompter: params.prompter,
