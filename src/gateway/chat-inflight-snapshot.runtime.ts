@@ -42,6 +42,8 @@ export function selectInFlightRun(
     if (
       !matchesScope(entry) ||
       !resolveRpcSourceSessionProgressState(entry) ||
+      // A follow-up waiting behind another turn is not that session's in-flight run.
+      entry.input.phase === "waiting" ||
       entry.adapter.controlUiVisible === false ||
       entry.input.abortSignal.aborted ||
       entry.adapter.kind === "agent" ||
