@@ -407,7 +407,11 @@ export async function offerLiveModelVerification(params: {
     }
 
     candidate = await runSetupModelAuthStep({
-      config: params.config,
+      // A replacement starts with the original declarations, not metadata from the failed
+      // candidate. Keep the new agent and gateway choices; keeping the candidate uses it intact.
+      config: params.baseConfig
+        ? { ...params.config, models: params.baseConfig.models }
+        : params.config,
       stagedCandidate: candidate,
       opts: { ...params.opts, authChoice: undefined },
       prompter: params.prompter,

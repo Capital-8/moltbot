@@ -217,6 +217,14 @@ export function createWizardInferenceConfigTarget(
   };
 }
 
+export function setupDraftFromSnapshot(snapshot: ConfigFileSnapshot): OpenClawConfig {
+  // Keep the runtime roster for setup, but edit model declarations as written: runtime
+  // defaults turn an omitted input list into an indistinguishable text-only pin.
+  const { models: _runtimeModels, ...config } = snapshot.runtimeConfig ?? snapshot.config;
+  const models = snapshot.sourceConfig.models;
+  return models ? { ...config, models } : config;
+}
+
 export async function readSetupConfigFileSnapshot() {
   return await createConfigIO({ pluginValidation: "skip" }).readConfigFileSnapshot();
 }

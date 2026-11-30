@@ -41,6 +41,7 @@ import {
   readSetupConfigFileSnapshot,
   readSetupConfigAuthority,
   readValidSetupConfigFile,
+  setupDraftFromSnapshot,
   requireRiskAcknowledgement,
   requestTelemetryConsent,
   resolveQuickstartGatewayDefaults,
@@ -79,9 +80,7 @@ async function runSetupWizardOnce(
   const snapshot = initialAuthority.snapshot;
   let assertConfigCurrent = initialAuthority.assertCurrent;
   let currentSetupSnapshot = snapshot;
-  let baseConfig: OpenClawConfig = snapshot.valid
-    ? (snapshot.runtimeConfig ?? snapshot.config)
-    : {};
+  let baseConfig: OpenClawConfig = snapshot.valid ? setupDraftFromSnapshot(snapshot) : {};
   let setupConfigMergeBase = structuredClone(baseConfig);
   baseConfig = await requireRiskAcknowledgement({ opts, prompter, config: baseConfig });
   // Ordinary onboard reruns must preserve existing agents.entries / bindings. Only
@@ -283,7 +282,7 @@ async function runSetupWizardOnce(
     }
     currentSetupSnapshot = migratedSnapshot;
     assertConfigCurrent = migratedAuthority.assertCurrent;
-    baseConfig = migratedSnapshot.runtimeConfig ?? migratedSnapshot.config;
+    baseConfig = setupDraftFromSnapshot(migratedSnapshot);
     setupConfigMergeBase = structuredClone(baseConfig);
     const importedModelRef = resolveAgentModelPrimaryValue(baseConfig.agents?.defaults?.model);
     importedInferenceVerified =

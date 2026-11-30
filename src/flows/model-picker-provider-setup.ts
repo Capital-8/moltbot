@@ -32,7 +32,6 @@ export async function resolveProviderPluginSetupOptions(params: {
 export async function applyProviderModelSelection(params: {
   selection: string;
   cfg: OpenClawConfig;
-  configBeforeSetup?: OpenClawConfig;
   prompter: WizardPrompter;
   agentDir?: string;
   workspaceDir?: string;
@@ -60,7 +59,6 @@ export async function applyProviderModelSelection(params: {
     const { runProviderModelSelectedHook } = await loadResolvedModelPickerRuntime();
     await runProviderModelSelectedHook({
       config: params.cfg,
-      configBeforeSetup: params.configBeforeSetup,
       model,
       prompter: params.prompter,
       agentDir: params.agentDir,
@@ -134,7 +132,6 @@ export async function applyProviderModelSelection(params: {
   if (applied.defaultModel) {
     await runProviderModelSelectedHook({
       config: applied.config,
-      configBeforeSetup: params.cfg,
       model: applied.defaultModel,
       prompter: params.prompter,
       agentDir: params.agentDir,

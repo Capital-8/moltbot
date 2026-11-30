@@ -12,15 +12,13 @@ import { upsertAuthProfileWithLock } from "../agents/auth-profiles/profiles.js";
 import { persistAuthProfileBatch } from "../agents/auth-profiles/upsert-with-lock.js";
 import { committedConfigFiles } from "../commands/committed-config.test-support.js";
 import { createConfigIO as createRealConfigIO } from "../config/io.factory.js";
-import { createConfigFileSnapshot } from "../config/io.snapshot-shared.js";
-import { materializeRuntimeConfig } from "../config/materialize.js";
-import type { ConfigFileSnapshot, OpenClawConfig } from "../config/types.openclaw.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { resolveGatewaySshRemotePort } from "../gateway/connection-details.js";
 import type { PluginCompatibilityNotice } from "../plugins/status.js";
 import type { RuntimeEnv } from "../runtime.js";
-import { createCanonicalAgentConfigFixture } from "../test-utils/config-roster.js";
 import type { WizardPrompter, WizardSelectParams } from "./prompts.js";
 import {
+  configSnapshot,
   expectSavedSetupCredential,
   modelConfigWithApiKey,
   openAiAuthProfile,
@@ -414,23 +412,6 @@ describe("runSetupWizard", () => {
     return dir;
   }
 
-  function configSnapshot(config: OpenClawConfig, exists = true): ConfigFileSnapshot {
-    const sourceConfig = createCanonicalAgentConfigFixture(config).config;
-    return createConfigFileSnapshot({
-      path: "/tmp/.openclaw/openclaw.json",
-      exists,
-      raw: exists ? JSON.stringify(config) : null,
-      parsed: exists ? config : {},
-      sourceConfigBeforeMigrations: exists ? config : undefined,
-      sourceConfig,
-      valid: true,
-      runtimeConfig: materializeRuntimeConfig(sourceConfig, { manifestRegistry: { plugins: [] } }),
-      issues: [],
-      warnings: [],
-      legacyIssues: [],
-    });
-  }
-
   function readExistingModel() {
     const existingConfig = modelConfig("anthropic/sonnet-4.6");
     readConfigFileSnapshot.mockImplementation(async () =>
@@ -509,6 +490,9 @@ describe("runSetupWizard", () => {
     runWizard,
     createRuntime,
     readInitialConfig,
+    applyAuthChoice,
+    readConfigFileSnapshot,
+    makeCaseDir,
   });
 
   const configuredRemoteProbeArgs = {

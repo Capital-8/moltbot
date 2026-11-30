@@ -509,7 +509,6 @@ export async function prepareAuthChoiceLoadedPluginProvider<T>(
           nextConfig = installed.cfg;
           await runProviderModelSelectedHook({
             config: nextConfig,
-            configBeforeSetup: entryConfig,
             model: selectedModel,
             preparedProvider: resolved.provider,
             env: params.env,

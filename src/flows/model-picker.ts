@@ -90,7 +90,6 @@ function formatModelRefLabel(params: {
 
 type PromptDefaultModelParams = {
   config: OpenClawConfig;
-  configBeforeSetup?: OpenClawConfig;
   prompter: WizardPrompter;
   allowKeep?: boolean;
   allowSkipUnconfigured?: boolean;
@@ -700,7 +699,6 @@ export async function promptDefaultModel(
   return await applyProviderModelSelection({
     selection: selectedValue,
     cfg,
-    configBeforeSetup: params.configBeforeSetup,
     prompter: params.prompter,
     agentDir: params.agentDir,
     workspaceDir: params.workspaceDir,

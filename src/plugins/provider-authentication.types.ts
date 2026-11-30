@@ -5,6 +5,7 @@ import type {
 } from "../agents/auth-profiles/types.js";
 import type { PromptMode } from "../agents/system-prompt.types.js";
 import type {
+  ModelDefinitionConfig,
   ModelProviderConfig,
   ModelProviderConfigInput,
   SecretInput,
@@ -54,7 +55,11 @@ export type ProviderAuthResult = {
     models?: Omit<NonNullable<OpenClawConfig["models"]>, "providers"> & {
       providers?: Record<
         string,
-        Omit<HeaderPatch<ModelProviderConfigInput>, "request"> & {
+        Omit<HeaderPatch<ModelProviderConfigInput>, "models" | "request"> & {
+          /** Auth patches edit source model rows, before catalog defaults are materialized. */
+          models?: Array<
+            Pick<ModelDefinitionConfig, "id" | "name"> & Partial<ModelDefinitionConfig>
+          >;
           request?: HeaderPatch<NonNullable<ModelProviderConfigInput["request"]>>;
         }
       >;
@@ -324,8 +329,6 @@ export type ProviderOAuthProfileIdRepair = {
 
 export type ProviderModelSelectedContext = {
   config: OpenClawConfig;
-  /** Connection and model IDs before this setup attempt. Absent for a standalone selection. */
-  providerBeforeSetup?: { baseUrl?: string; modelIds: readonly string[] };
   model: string;
   prompter: WizardPrompter;
   agentDir?: string;
