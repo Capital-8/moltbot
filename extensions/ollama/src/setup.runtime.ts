@@ -1,6 +1,9 @@
 import { expectDefined } from "openclaw/plugin-sdk/expect-runtime";
 import type { ProviderAuthMethod } from "openclaw/plugin-sdk/plugin-entry";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/provider-auth";
+import {
+  findNormalizedProviderValue,
+  type OpenClawConfig,
+} from "openclaw/plugin-sdk/provider-auth";
 import { readProviderJsonResponse } from "openclaw/plugin-sdk/provider-http";
 import { applyAgentDefaultModelPrimary } from "openclaw/plugin-sdk/provider-onboard";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
@@ -14,10 +17,12 @@ import {
   resolveOllamaSetupDefaultBaseUrl,
 } from "./defaults.js";
 import { OLLAMA_DEFAULT_API_KEY } from "./discovery-shared.js";
+import { getOllamaLatestDedupeKey } from "./model-id.js";
 import { readProviderBaseUrl } from "./provider-base-url.js";
 import {
   buildOllamaBaseUrlSsrFPolicy,
   buildOllamaProvider,
+  buildOllamaModelDefinition,
   capLocalOllamaProviderContext,
   enrichOllamaModelsWithContext,
   fetchOllamaModels,
@@ -166,6 +171,20 @@ async function promptForOllamaBaseUrl(
   return resolveOllamaApiBase((baseUrlRaw.trim() || defaultBaseUrl).replace(/\/+$/, ""));
 }
 
+async function inspectPulledOllamaModel(baseUrl: string, name: string, signal?: AbortSignal) {
+  const { inspected, inspectionFailures } = await inspectOllamaModelsForSetup(
+    baseUrl,
+    [{ name }],
+    signal,
+  );
+  if (inspectionFailures.length) {
+    throw new WizardCancelledError(
+      `Failed to verify pulled Ollama model: ${inspectionFailures[0]}`,
+    );
+  }
+  return expectDefined(inspected[0], "pulled Ollama setup model");
+}
+
 export async function promptAndConfigureOllama(params: {
   cfg: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
@@ -248,23 +267,12 @@ export async function promptAndConfigureOllama(params: {
         throw new WizardCancelledError("Failed to download recommended Ollama model");
       }
       signal?.throwIfAborted();
-      const recommendedScan = await inspectOllamaModelsForSetup(
+      const recommendedModel = await inspectPulledOllamaModel(
         baseUrl,
-        [{ name: OLLAMA_RECOMMENDED_TOOLS_MODEL }],
+        OLLAMA_RECOMMENDED_TOOLS_MODEL,
         signal,
       );
-      // Unlike the pre-existing-model scan, a just-pulled model that cannot be
-      // verified is a hard failure: configuring it unenriched would silently
-      // drop the tools capability the pull was for.
-      if (recommendedScan.inspectionFailures.length > 0) {
-        throw new WizardCancelledError(
-          `Failed to verify pulled Ollama model: ${recommendedScan.inspectionFailures[0]}`,
-        );
-      }
-      const [recommendedModel] = recommendedScan.inspected;
-      if (recommendedModel) {
-        discoveredModelsByName.set(recommendedModel.name, recommendedModel);
-      }
+      discoveredModelsByName.set(recommendedModel.name, recommendedModel);
       discoveredModelNames = mergeUniqueModelNames(discoveredModelNames, [
         OLLAMA_RECOMMENDED_TOOLS_MODEL,
       ]);
@@ -514,8 +522,9 @@ export async function ensureOllamaModelPulled(params: {
   if (!params.model.startsWith("ollama/")) {
     return;
   }
-  const baseUrl =
-    readProviderBaseUrl(params.config.models?.providers?.ollama) ?? OLLAMA_DEFAULT_BASE_URL;
+  const providers = params.config.models?.providers;
+  const provider = providers?.ollama ?? findNormalizedProviderValue(providers, "ollama");
+  const baseUrl = readProviderBaseUrl(provider) ?? OLLAMA_DEFAULT_BASE_URL;
   const modelName = params.model.slice("ollama/".length);
   if (isOllamaCloudModel(modelName)) {
     return;
@@ -531,5 +540,24 @@ export async function ensureOllamaModelPulled(params: {
   }
   if (!(await pullOllamaModel(baseUrl, modelName, params.prompter))) {
     throw new WizardCancelledError("Failed to download selected Ollama model");
+  }
+  const model = await inspectPulledOllamaModel(baseUrl, modelName);
+  if (isOllamaEmbeddingOnlyModel(model)) {
+    throw new WizardCancelledError(
+      `Ollama model ${modelName} only supports embeddings. Choose a chat model instead.`,
+    );
+  }
+  const selectedKey = getOllamaLatestDedupeKey(modelName);
+  const row = provider?.models?.find((entry) => getOllamaLatestDedupeKey(entry.id) === selectedKey);
+  if (
+    row &&
+    model.capabilities &&
+    (!row.baseUrl || resolveOllamaApiBase(row.baseUrl) === resolveOllamaApiBase(baseUrl))
+  ) {
+    row.input = buildOllamaModelDefinition(
+      modelName,
+      model.contextWindow,
+      model.capabilities,
+    ).input;
   }
 }

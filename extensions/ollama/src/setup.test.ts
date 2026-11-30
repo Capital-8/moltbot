@@ -169,19 +169,33 @@ describe("ollama setup", () => {
     expect(result.defaultModel).toBe("ollama/gemma4:e4b");
   });
 
-  it("does not pull the recommended Ollama model when declined", async () => {
-    const { prompter, fetchMock } = await configureInteractive(
+  it("saves image input for a picker download after declining the recommended model", async () => {
+    const { result, prompter, fetchMock } = await configureInteractive(
       {
         tags: ["llama3:8b"],
-        capabilities: { "llama3:8b": ["generate"] },
+        capabilities: { "llama3:8b": ["generate"], gemma4: ["completion", "vision"] },
       },
-      { confirm: vi.fn().mockResolvedValueOnce(false) },
+      {
+        confirm: vi.fn().mockResolvedValueOnce(false),
+        progress: () => ({ update: vi.fn(), stop: vi.fn() }),
+      },
     );
 
     expect(prompter.confirm).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls.map((call) => requestUrl(call[0]))).not.toContain(
       "http://127.0.0.1:11434/api/pull",
     );
+    const models = result.config.models?.providers?.ollama?.models;
+    const row = models?.find((m) => m.id === "gemma4");
+    expect(row?.input).toEqual(["text"]);
+    if (!row) {
+      throw new Error("missing picker model");
+    }
+    row.contextTokens = 8192;
+    await ensureOllamaModelPulled({ config: result.config, model: "ollama/gemma4", prompter });
+    expect(
+      result.config.models?.providers?.ollama?.models?.find((m) => m.id === "gemma4"),
+    ).toMatchObject({ input: ["text", "image"], contextTokens: 8192 });
   });
 
   it("skips a broken model and continues setup when one inspection fails", async () => {
@@ -307,7 +321,7 @@ describe("ollama setup", () => {
           }),
         );
         await run();
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(mockCallArg(fetchMock, 1)).toContain("/api/pull");
         const pullInit = mockCallArg(fetchMock, 1, 1) as RequestInit | undefined;
         expect(pullInit?.signal).toBeInstanceOf(AbortSignal);
