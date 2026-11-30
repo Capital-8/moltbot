@@ -32,17 +32,21 @@ type EmbeddingProviderSetupInspectionResult =
   | Awaited<ReturnType<InspectEmbeddingProviderSetup>>
   | undefined;
 
+type CodexSandboxProbe = (params: {
+  cfg: OpenClawConfig;
+  env?: NodeJS.ProcessEnv;
+  localAgentIds?: readonly string[];
+}) => Promise<
+  | { status: "ok"; command: string }
+  | { status: "skipped"; reason: string }
+  | { status: "denied"; command: string; denial: string }
+  | { status: "inconclusive"; command?: string; reason: string }
+>;
+
 // Bridges bundled plugin doctor checks into the core health registry.
 type BundledHealthApi = {
-  probeCodexWorkspaceWriteSandbox?: (params: {
-    cfg: OpenClawConfig;
-    env?: NodeJS.ProcessEnv;
-  }) => Promise<
-    | { status: "ok"; command: string }
-    | { status: "skipped"; reason: string }
-    | { status: "denied"; command: string; denial: string }
-    | { status: "inconclusive"; command?: string; reason: string }
-  >;
+  probeCodexWorkspaceWriteSandbox?: CodexSandboxProbe;
+  probeLocalCodexWorkspaceWriteSandbox?: CodexSandboxProbe;
   registerCodexManagedAppServerDoctorChecks?: (host: {
     getHealthCheck: typeof getHealthCheck;
     registerHealthCheck: typeof registerHealthCheck;
@@ -204,7 +208,9 @@ type CodexHealthApiSelection =
       status: "available";
       api: Pick<
         BundledHealthApi,
-        "registerCodexManagedAppServerDoctorChecks" | "probeCodexWorkspaceWriteSandbox"
+        | "registerCodexManagedAppServerDoctorChecks"
+        | "probeCodexWorkspaceWriteSandbox"
+        | "probeLocalCodexWorkspaceWriteSandbox"
       >;
     };
 

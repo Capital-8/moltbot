@@ -21,6 +21,7 @@ export type { CodexWorkspaceWriteSandboxProbe };
 export async function probeCodexWorkspaceWriteSandbox(params: {
   cfg: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
+  localAgentIds?: readonly string[];
 }): Promise<CodexWorkspaceWriteSandboxProbe> {
   try {
     const { probeCodexWorkspaceWriteSandbox: probe } = await loadWorkspaceWriteSandboxProbe();
@@ -29,6 +30,9 @@ export async function probeCodexWorkspaceWriteSandbox(params: {
     return { status: "inconclusive", reason: coerceErrorMessage(error) };
   }
 }
+
+// Older installed plugins expose only the container check, which ignores local agent policy.
+export { probeCodexWorkspaceWriteSandbox as probeLocalCodexWorkspaceWriteSandbox };
 
 export function registerCodexManagedAppServerDoctorChecks(host: {
   getHealthCheck(id: string): HealthCheck | undefined;

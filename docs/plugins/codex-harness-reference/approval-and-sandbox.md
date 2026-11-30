@@ -66,24 +66,33 @@ backend. Shell access is exposed through OpenClaw sandbox-backed dynamic tools
 such as `sandbox_exec` and `sandbox_process` when the normal exec/process tools
 are available.
 
-<Note>
-On Docker-backed OpenClaw sandbox hosts (`agents.defaults.sandbox.mode` set to
-a Docker backend), standalone `openclaw doctor` checks the user namespace with `unshare`.
-These Codex bwrap checks are omitted during `openclaw update`; run
-`openclaw doctor` after the update.
-When Docker sandbox network egress is disabled and a local Codex runtime is
-configured, it also runs the configured Codex binary's own `workspace-write`
-sandbox with network access disabled, exercising Bubblewrap's loopback setup.
-Unrecognized check failures are reported as unverified rather than as a
-namespace diagnosis. Namespace failures usually surface
-as `bwrap: setting up uid map: Permission denied` or
-`bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted` on
-Ubuntu/AppArmor hosts. Fix the reported host namespace policy for the OpenClaw
-service user and restart the gateway; prefer a scoped AppArmor profile for the
-service process over the host-wide
-`kernel.apparmor_restrict_unprivileged_userns=0` fallback, and do not grant
-broader Docker container privileges just to satisfy nested `bwrap`.
-</Note>
+### Linux: Codex tools fail before the command starts
+
+If a local Codex agent uses `workspace-write` (including the `guardian` preset),
+run `openclaw doctor` as the Gateway service user. Doctor runs a harmless command
+in Codex's own sandbox. This checks Bubblewrap's loopback setup without requiring
+Docker. A working sandbox produces no warning; an unknown failure is reported as
+unverified rather than blamed on AppArmor.
+
+On stock Ubuntu 24.04 with restricted unprivileged user namespaces, the check
+can report `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
+An administrator can install and load Ubuntu's packaged Bubblewrap profile:
+
+```sh
+sudo apt-get install bubblewrap apparmor-profiles apparmor-utils
+sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+Installing the packages alone does not load the extra profile. Leave
+`kernel.apparmor_restrict_unprivileged_userns` enabled, rerun `openclaw doctor`,
+and retry the tool. Doctor prints the steps; it does not change host security
+settings, even with `--fix`.
+
+For Docker or Podman sandboxes, Doctor also checks the user namespace with
+`unshare` and checks Codex's sandbox when a container disables network egress.
+Do not grant a container broader privileges to make a nested sandbox work.
+These diagnostics are omitted during `openclaw update`; run Doctor separately.
 
 ## Sandboxed native execution
 

@@ -43,6 +43,7 @@ import { recordCodexTrajectoryContext } from "./trajectory.js";
 import { buildCodexParentLocalInstructions, buildTurnStartParams } from "./turn-params.js";
 import type { CodexThreadRouteReservation } from "./turn-router.js";
 import { buildCodexUserPromptMessage } from "./user-prompt-message.js";
+import { createWorkspaceSandboxWarning } from "./workspace-sandbox-warning.js";
 
 const accessProgramLabels = {
   standard: "Standard",
@@ -438,6 +439,21 @@ export async function prepareCodexAttemptTurnRequest(
       }
       resourceState.nativeHookRelay?.bindForegroundTurn(threadId, acceptedTurnId);
       await continuation?.accept(acceptedTurnId);
+      const sandboxPolicy = turnStartParams.sandboxPolicy;
+      if (
+        process.platform === "linux" &&
+        !usesSupervisionConnection &&
+        runtime.nativeToolSurfaceEnabled &&
+        connection.ownsLocalExecution(turnAppServer) &&
+        sandboxPolicy?.type === "workspaceWrite"
+      ) {
+        state.workspaceSandboxWarning = createWorkspaceSandboxWarning({
+          client: turnClient,
+          cwd: turnStartParams.cwd,
+          sandboxPolicy,
+          signal: runAbortController.signal,
+        });
+      }
       return { turn: startedTurn, upstreamUserText };
     } catch (error) {
       if (acceptedTurnId || isCodexAppServerIndeterminateRequestCancellationError(error)) {

@@ -63,11 +63,48 @@ describe("Codex workspace-write sandbox probe", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  async function probe(cfg = config(), env: NodeJS.ProcessEnv = {}) {
-    const result = await probeCodexWorkspaceWriteSandbox({ cfg, env, pluginRoot: "/plugin" });
+  async function probe(cfg = config(), env: NodeJS.ProcessEnv = {}, localAgentIds?: string[]) {
+    const result = await probeCodexWorkspaceWriteSandbox({
+      cfg,
+      env,
+      pluginRoot: "/plugin",
+      localAgentIds,
+    });
     expect(await fs.readdir(root)).toEqual([]);
     return result;
   }
+
+  it.each([
+    ["workspace-write", { sandbox: "workspace-write" }, true],
+    ["guardian", { mode: "guardian" }, true],
+    ["default full access", {}, false],
+    ["explicit full access", { mode: "guardian", sandbox: "danger-full-access" }, false],
+  ] as const)("checks the effective local %s policy", async (_label, appServer, required) => {
+    const result = await probe(config(appServer), {}, ["main"]);
+    expect(result.status).toBe(required ? "ok" : "skipped");
+    expect(runner).toHaveBeenCalledTimes(required ? 1 : 0);
+  });
+
+  it("does not check a passive catalog for an agent using a different runtime", async () => {
+    const cfg = { ...config({ mode: "guardian" }), agents: config({}, false).agents };
+    expect((await probe(cfg, {}, ["main"])).status).toBe("skipped");
+    expect(runner).not.toHaveBeenCalled();
+  });
+
+  it.each(["node", "remote workspace"])(
+    "does not check the Gateway host for %s execution",
+    async (placement) => {
+      const cfg = config({
+        mode: "guardian",
+        ...(placement === "remote workspace" && { remoteWorkspaceRoot: "/remote/workspace" }),
+      });
+      if (placement === "node") {
+        cfg.tools = { exec: { host: "node" } };
+      }
+      expect((await probe(cfg, {}, ["main"])).status).toBe("skipped");
+      expect(runner).not.toHaveBeenCalled();
+    },
+  );
 
   it.each<[string | Partial<SpawnResult>, string]>([
     ["loopback: Failed RTM_NEWADDR: Operation not permitted", ""],

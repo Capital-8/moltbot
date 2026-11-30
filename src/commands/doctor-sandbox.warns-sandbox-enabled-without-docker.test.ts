@@ -193,9 +193,10 @@ describe("sandbox health", () => {
     expectNote("A gateway role requires a sandbox but Docker is not available");
     expectNote("gateway.roles.definitions.<role>.sandbox to inherit");
 
-    // Codex's host namespace check still follows sandbox mode, not role requirements.
+    // A role requirement alone doesn't run the container or Codex namespace probe.
+    resolveCodexHealthApi.mockReturnValue({ status: "not-configured" });
     await probeOnLinux(cfg);
-    expectNoCodexProbe();
+    expect(probeCodexWorkspaceWriteSandbox).not.toHaveBeenCalled();
   });
 
   it("has image work only when a configured image with a bundled build script is missing", async () => {
@@ -289,11 +290,65 @@ describe("sandbox health", () => {
     if (!engine) {
       runExec.mockRejectedValue(new Error("Docker not installed"));
     }
+    // Neither the disabled nor the unconfigured outer sandbox selects a Codex runtime.
+    resolveCodexHealthApi.mockReturnValue({ status: "not-configured" });
     await onPlatform(platform, () => noteCodexBwrapNamespaceWarnings(cfg));
     expect(runExec.mock.calls.some(([command]) => command === "unshare")).toBe(false);
-    expectNoCodexProbe();
+    expect(probeCodexWorkspaceWriteSandbox).not.toHaveBeenCalled();
     expect(note).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["Ubuntu 24.04", "24.04", "1", true],
+    ["another release", "26.04", "1", false],
+    ["unrestricted Ubuntu", "24.04", "0", false],
+  ] as const)(
+    "diagnoses local Codex without Docker on %s",
+    async (_label, osRelease, restriction, showRepair) => {
+      const denial = "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted";
+      const probeLocalCodexWorkspaceWriteSandbox = vi.fn().mockResolvedValue({
+        status: "denied",
+        command: codexSandboxCommand,
+        denial,
+      });
+      resolveCodexHealthApi.mockReturnValue({
+        status: "available",
+        api: { probeLocalCodexWorkspaceWriteSandbox },
+      });
+      const hostRead = vi.spyOn(fs.promises, "readFile").mockImplementation(async (file) => {
+        if (file === "/etc/os-release") {
+          return ["ID=ubuntu", `VERSION_ID="${osRelease}"`].join("\n");
+        }
+        if (file === "/proc/sys/kernel/apparmor_restrict_unprivileged_userns") {
+          return restriction;
+        }
+        throw new Error("Unexpected host file in the namespace check");
+      });
+      try {
+        const cfg: OpenClawConfig = {
+          agents: { defaults: { model: { primary: "openai/gpt-5.5" } } },
+          plugins: {
+            entries: { codex: { enabled: true, config: { appServer: { mode: "guardian" } } } },
+          },
+        };
+        await probeOnLinux(cfg);
+        expect(probeLocalCodexWorkspaceWriteSandbox).toHaveBeenCalledOnce();
+        expectNote(denial);
+        const message = note.mock.calls[0]![0];
+        for (const command of [
+          "sudo apt-get install bubblewrap apparmor-profiles apparmor-utils",
+          "sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict",
+          "sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict",
+        ]) {
+          expect(message.includes(command)).toBe(showRepair);
+        }
+        expect(runExec).not.toHaveBeenCalled();
+        expect(runCommandWithTimeout).not.toHaveBeenCalled();
+      } finally {
+        hostRead.mockRestore();
+      }
+    },
+  );
 
   const guestRole = {
     roles: {

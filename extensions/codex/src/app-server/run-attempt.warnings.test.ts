@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { CodexEventProjection } from "./event-projector-events.js";
+import { itemNotification, rawItemCompleted } from "./protocol.test-helpers.js";
 import {
   createTestParams,
   createParams,
@@ -12,6 +13,100 @@ import {
 } from "./run-attempt-test-harness.js";
 
 setupRunAttemptTestHooks();
+
+it.skipIf(process.platform !== "linux").each([
+  { mode: "guardian", tool: "apply_patch", denied: true, warn: true },
+  { mode: "guardian", tool: "exec_command", denied: true, warn: true },
+  { mode: "guardian", tool: "apply_patch", denied: false, warn: false },
+  { mode: "yolo", tool: "apply_patch", denied: true, warn: false },
+] as const)(
+  "reports a verified local sandbox failure (mode=$mode tool=$tool denied=$denied)",
+  async ({ mode, tool, denied, warn }) => {
+    const denial = "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted";
+    const harness = createStartedThreadHarness(async (method) =>
+      method === "command/exec"
+        ? { exitCode: denied ? 1 : 0, stdout: "", stderr: denied ? denial : "" }
+        : undefined,
+    );
+    const params = createTestParams();
+    const onAgentEvent = vi.fn();
+    const run = runCodexAppServerAttempt(
+      { ...params, onAgentEvent },
+      {
+        pluginConfig: { appServer: { mode } },
+      },
+    );
+    await run.waitForTurnAccepted();
+    for (const id of ["first", "second"]) {
+      if (tool === "apply_patch") {
+        await harness.notify(
+          rawItemCompleted({
+            type: "custom_tool_call",
+            name: tool,
+            call_id: id,
+            input: "*** Begin Patch\n*** End Patch",
+          }),
+        );
+        await harness.notify(
+          rawItemCompleted({
+            type: "custom_tool_call_output",
+            call_id: id,
+            output: "patch rejected by user",
+          }),
+        );
+      } else {
+        await harness.notify(
+          rawItemCompleted({
+            type: "function_call",
+            name: tool,
+            call_id: id,
+            arguments: JSON.stringify({ cmd: "pwd" }),
+          }),
+        );
+        await harness.notify(
+          rawItemCompleted({
+            type: "function_call_output",
+            call_id: id,
+            output: [
+              "Chunk ID: 061b26",
+              "Wall time: 0.0000 seconds",
+              "Process exited with code 1",
+              "Original token count: 16",
+              "Output:",
+              denial,
+            ].join("\n"),
+          }),
+        );
+      }
+    }
+    await harness.notify(
+      itemNotification("item/completed", {
+        type: "agentMessage",
+        id: "answer",
+        phase: "final_answer",
+        text: "Probe finished.",
+      }),
+    );
+    await harness.completeTurn({ threadId: "thread-1", turnId: "turn-1" });
+    const attempt = await run;
+    const probes = harness.requests.filter(({ method }) => method === "command/exec");
+    expect(probes).toHaveLength(mode === "guardian" ? 1 : 0);
+    if (probes.length) {
+      expect(probes[0]?.params).toMatchObject({
+        command: ["/bin/true"],
+        sandboxPolicy: { type: "workspaceWrite", networkAccess: false },
+      });
+    }
+    const warnings = onAgentEvent.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event.stream === "notice" && event.data.message?.includes("Bubblewrap"));
+    expect(warnings).toHaveLength(warn ? 1 : 0);
+    if (warn) {
+      expect(warnings[0].data.message).toContain("openclaw doctor");
+    }
+    expect(attempt.assistantTexts).toContain("Probe finished.");
+  },
+);
 
 it("retries an unprojected policy warning on the next attempt, then stops replaying it", async () => {
   const harness = createStartedThreadHarness();

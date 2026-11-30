@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { parseEnv } from "node:util";
 import { note } from "../../packages/terminal-core/src/note.js";
 import { listAgentIds } from "../agents/agent-roster.js";
 import { listAgentEntriesWithSource } from "../agents/agent-scope-config.js";
@@ -123,12 +124,8 @@ async function runCodexBwrapNamespaceProbe(args: string[]): Promise<CodexBwrapNa
 async function probeCodexBwrapNamespaces(
   cfg: OpenClawConfig,
   options: SandboxHealthOptions,
-  needsNetworkNamespace: boolean,
+  localAgentIds?: string[],
 ): Promise<CodexBwrapNamespaceProbe> {
-  const userProbe = await runCodexBwrapNamespaceProbe(["--user", "--map-root-user", "true"]);
-  if (!userProbe.ok || !needsNetworkNamespace) {
-    return userProbe;
-  }
   try {
     const { resolveCodexHealthApi } = await import("../flows/bundled-health-checks.js");
     const selected = resolveCodexHealthApi({ cfg, ...options });
@@ -138,14 +135,19 @@ async function probeCodexBwrapNamespaces(
     if (selected.status === "unavailable") {
       return { ok: false, kind: "unverified", reason: selected.reason };
     }
-    if (typeof selected.api.probeCodexWorkspaceWriteSandbox !== "function") {
+    const check = localAgentIds
+      ? selected.api.probeLocalCodexWorkspaceWriteSandbox
+      : selected.api.probeCodexWorkspaceWriteSandbox;
+    if (!check) {
       return {
         ok: false,
         kind: "unverified",
-        reason: "The selected Codex plugin does not provide a workspace-write sandbox check.",
+        reason: localAgentIds
+          ? "Update the Codex plugin to check its local agents' workspace-write sandbox."
+          : "The selected Codex plugin does not provide a workspace-write sandbox check.",
       };
     }
-    const probe = await selected.api.probeCodexWorkspaceWriteSandbox({ cfg, env: options.env });
+    const probe = await check({ cfg, env: options.env, ...(localAgentIds && { localAgentIds }) });
     if (probe.status === "ok" || probe.status === "skipped") {
       return { ok: true };
     }
@@ -190,6 +192,7 @@ function resolveEnabledSandboxBackends(cfg: OpenClawConfig) {
   );
   const enabled: EnabledSandboxBackend[] = [];
   const invalid: string[] = [];
+  const localAgentIds: string[] = [];
   for (const agentId of [undefined, ...listAgentIds(cfg)]) {
     let sandbox: SandboxConfig;
     try {
@@ -197,6 +200,9 @@ function resolveEnabledSandboxBackends(cfg: OpenClawConfig) {
     } catch (error) {
       invalid.push(`${agentId ? `agent "${agentId}"` : "defaults"}: ${String(error)}`);
       continue;
+    }
+    if (agentId && sandbox.mode !== "all") {
+      localAgentIds.push(agentId);
     }
     if (sandbox.mode === "off" && !roleRequired) {
       continue;
@@ -212,7 +218,7 @@ function resolveEnabledSandboxBackends(cfg: OpenClawConfig) {
   }
   // An enabled mode names the cause of a missing engine before a role-only requirement.
   enabled.sort((a, b) => Number(a.mode === "off") - Number(b.mode === "off"));
-  return { enabled, invalid };
+  return { enabled, invalid, localAgentIds };
 }
 
 /** Each container engine once, with the sandboxes that use it. */
@@ -242,23 +248,30 @@ export async function noteCodexBwrapNamespaceWarnings(
   cfg: OpenClawConfig,
   options: SandboxHealthOptions = {},
 ): Promise<void> {
-  const containers = resolveEnabledSandboxBackends(cfg).enabled.filter(
-    (enabled) => enabled.containerEngine,
-  );
-  const containerEngine = containers.find((enabled) => enabled.mode !== "off")?.containerEngine;
-  if (process.platform !== "linux" || !containerEngine) {
+  if (process.platform !== "linux") {
     return;
   }
-  if (!(await isContainerEngineAvailable(containerEngine.command))) {
-    return;
-  }
+  const { enabled, localAgentIds } = resolveEnabledSandboxBackends(cfg);
+  const containers = enabled.filter((entry) => entry.containerEngine);
+  const engine = containers.find((entry) => entry.mode !== "off")?.containerEngine;
+  const container =
+    engine && (await isContainerEngineAvailable(engine.command)) ? engine : undefined;
   // Each container sandbox the runtime can start, with its resolved network (role-required ones
   // too): one without egress needs the unprivileged network namespace as well.
-  const needsNetworkNamespace = containers.some((enabled) =>
-    ["", "none"].includes(enabled.sandbox.docker.network.trim().toLowerCase()),
+  const needsNetworkNamespace = containers.some((entry) =>
+    ["", "none"].includes(entry.sandbox.docker.network.trim().toLowerCase()),
   );
-  const engineName = containerEngine.displayName;
-  const probe = await probeCodexBwrapNamespaces(cfg, options, needsNetworkNamespace);
+  const userProbe =
+    container && (await runCodexBwrapNamespaceProbe(["--user", "--map-root-user", "true"]));
+  const containerCheck =
+    container && (userProbe?.ok === false || needsNetworkNamespace) ? container : undefined;
+  if (!containerCheck && !localAgentIds.length) {
+    return;
+  }
+  const probe =
+    userProbe && !userProbe.ok
+      ? userProbe
+      : await probeCodexBwrapNamespaces(cfg, options, containerCheck ? undefined : localAgentIds);
   if (probe.ok) {
     return;
   }
@@ -274,6 +287,37 @@ export async function noteCodexBwrapNamespaceWarnings(
     );
     return;
   }
+  if (!containerCheck) {
+    const [osRelease, restriction] = await Promise.all([
+      fs.promises.readFile("/etc/os-release", "utf8").catch(() => ""),
+      fs.promises
+        .readFile("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "utf8")
+        .catch(() => ""),
+    ]);
+    const { ID, VERSION_ID } = parseEnv(osRelease);
+    const ubuntuRepair = ID === "ubuntu" && VERSION_ID === "24.04" && restriction.trim() === "1";
+    note(
+      [
+        "Codex cannot start its local workspace-write sandbox. Shell commands and file edits can fail before they run.",
+        `Check command: ${probe.command}`,
+        `Check result: ${probe.reason}`,
+        "",
+        ...(ubuntuRepair
+          ? [
+              "Ubuntu 24.04 restricts unprivileged user namespaces on this host. An administrator can install and load Ubuntu's packaged Bubblewrap AppArmor profile without disabling that restriction:",
+              "sudo apt-get install bubblewrap apparmor-profiles apparmor-utils",
+              "sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict",
+              "sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict",
+            ]
+          : [
+              "Ask the host administrator to check Bubblewrap's user and network namespace permissions for the Gateway service user.",
+            ]),
+        `Rerun ${formatCliCommand("openclaw doctor")} as the Gateway service user, then retry the tool.`,
+      ].join("\n"),
+      "Sandbox",
+    );
+    return;
+  }
   const symptom =
     probe.kind === "user"
       ? "  bwrap: setting up uid map: Permission denied"
@@ -282,7 +326,7 @@ export async function noteCodexBwrapNamespaceWarnings(
     ? "A sandbox without network egress also needs an unprivileged network namespace."
     : "Every sandbox has network egress, so doctor only checked the user namespace.";
   const lines = [
-    `Codex bwrap ${probe.kind} namespace check failed while ${engineName} sandbox mode is enabled.`,
+    `Codex bwrap ${probe.kind} namespace check failed while ${containerCheck.displayName} sandbox mode is enabled.`,
     `Codex app-server \`workspace-write\` shell execution needs unprivileged user namespaces. ${networkSentence}`,
     "On Ubuntu/AppArmor hosts this usually appears as:",
     symptom,

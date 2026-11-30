@@ -6,12 +6,14 @@ import { readCodexPluginConfig } from "./app-server/config-parsing.js";
 import {
   resolveCodexAppServerRuntimeOptions,
   resolveCodexAppServerStartOptionsForAgent,
+  resolveOpenClawExecPolicyForCodexAppServer,
   type CodexAppServerStartOptions,
 } from "./app-server/config.js";
 import {
   isManagedCodexDesktopCommand,
   resolveManagedCodexAppServerStartOptions,
 } from "./app-server/managed-binary.js";
+import { resolveCodexNativeExecutionPolicy } from "./app-server/native-execution-policy.js";
 
 /** Selects the same local agent or passive-catalog command for both Doctor probes. */
 export async function resolveCodexDoctorStartOptions(params: {
@@ -19,11 +21,18 @@ export async function resolveCodexDoctorStartOptions(params: {
   env: NodeJS.ProcessEnv;
   pluginRoot: string;
   managedOnly?: boolean;
+  localAgentIds?: readonly string[];
 }): Promise<
   { status: "selected"; start: CodexAppServerStartOptions } | { status: "skipped"; reason: string }
 > {
   const pluginConfig = readCodexPluginConfig(params.cfg.plugins?.entries?.codex?.config);
-  const start = resolveCodexAppServerRuntimeOptions({ pluginConfig, env: params.env }).start;
+  const { start, remoteWorkspaceRoot } = resolveCodexAppServerRuntimeOptions({
+    pluginConfig,
+    env: params.env,
+  });
+  if (params.localAgentIds && remoteWorkspaceRoot) {
+    return { status: "skipped", reason: "Codex tools use a remote workspace." };
+  }
   if (start.transport !== "stdio") {
     return { status: "skipped", reason: "Codex uses a remote app-server transport." };
   }
@@ -31,7 +40,7 @@ export async function resolveCodexDoctorStartOptions(params: {
     return { status: "skipped", reason: "Codex uses a custom app-server command." };
   }
   const candidates: CodexAppServerStartOptions[] = [];
-  for (const agentId of listAgentIds(params.cfg)) {
+  for (const agentId of params.localAgentIds ?? listAgentIds(params.cfg)) {
     const model = resolveDefaultModelForAgent({ cfg: params.cfg, agentId });
     if (
       !model ||
@@ -44,15 +53,46 @@ export async function resolveCodexDoctorStartOptions(params: {
     ) {
       continue;
     }
+    const agentDir = resolveAgentDir(params.cfg, agentId, params.env);
+    if (params.localAgentIds) {
+      const placement = resolveCodexNativeExecutionPolicy({
+        config: params.cfg,
+        agentId,
+        sessionEntry: null,
+      });
+      if (!placement.nativeToolSurfaceAllowed) {
+        continue;
+      }
+      const execPolicy = resolveOpenClawExecPolicyForCodexAppServer({
+        config: params.cfg,
+        agentId,
+      });
+      if (execPolicy.mode === "deny" || execPolicy.mode === "allowlist") {
+        continue;
+      }
+      const runtime = resolveCodexAppServerRuntimeOptions({
+        pluginConfig,
+        env: params.env,
+        execPolicy,
+        config: params.cfg,
+        modelProvider: model.provider,
+        model: model.model,
+        agentDir,
+      });
+      if (runtime.sandbox !== "workspace-write") {
+        continue;
+      }
+    }
     candidates.push(
       resolveCodexAppServerStartOptionsForAgent({
         startOptions: start,
-        agentDir: resolveAgentDir(params.cfg, agentId, params.env),
+        agentDir,
         env: params.env,
       }),
     );
   }
   if (
+    !params.localAgentIds &&
     params.cfg.plugins?.entries?.codex?.enabled === true &&
     pluginConfig.sessionCatalog?.enabled !== false
   ) {
@@ -74,6 +114,8 @@ export async function resolveCodexDoctorStartOptions(params: {
     status: "skipped",
     reason: candidates.length
       ? "Only desktop-owned Codex commands are configured."
-      : "No local Codex runtime is configured.",
+      : params.localAgentIds
+        ? "No local Codex agent uses workspace-write."
+        : "No local Codex runtime is configured.",
   };
 }
