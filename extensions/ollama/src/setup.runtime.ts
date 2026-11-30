@@ -1,10 +1,11 @@
 import { expectDefined } from "openclaw/plugin-sdk/expect-runtime";
-import type { ProviderAuthMethod } from "openclaw/plugin-sdk/plugin-entry";
+import type { ProviderAuthMethod, ProviderPlugin } from "openclaw/plugin-sdk/plugin-entry";
 import {
   findNormalizedProviderValue,
   type OpenClawConfig,
 } from "openclaw/plugin-sdk/provider-auth";
 import { readProviderJsonResponse } from "openclaw/plugin-sdk/provider-http";
+import type { ModelProviderConfig } from "openclaw/plugin-sdk/provider-model-shared";
 import { applyAgentDefaultModelPrimary } from "openclaw/plugin-sdk/provider-onboard";
 import type { RuntimeEnv } from "openclaw/plugin-sdk/runtime";
 import { WizardCancelledError, type WizardPrompter } from "openclaw/plugin-sdk/setup";
@@ -132,12 +133,30 @@ export async function checkOllamaCloudAuth(
   }
 }
 
+function configuredOllamaProvider(config: OpenClawConfig) {
+  const providers = config.models?.providers;
+  return providers?.ollama ?? findNormalizedProviderValue(providers, "ollama");
+}
+
 function applyOllamaProviderConfig(
   cfg: OpenClawConfig,
   baseUrl: string,
   modelNames: string[],
   discoveredModelsByName?: Map<string, OllamaModelWithContext>,
+  previous?: Partial<ModelProviderConfig>,
 ): OpenClawConfig {
+  const provider = capLocalOllamaProviderContext({
+    baseUrl,
+    api: "ollama",
+    apiKey: OLLAMA_DEFAULT_API_KEY,
+    models: buildOllamaModelsConfig(modelNames, discoveredModelsByName),
+  });
+  if (previous?.models?.length && resolveOllamaApiBase(readProviderBaseUrl(previous)) === baseUrl) {
+    const authored = new Map(previous.models.map((row) => [getOllamaLatestDedupeKey(row.id), row]));
+    provider.models = provider.models.map(
+      (row) => authored.get(getOllamaLatestDedupeKey(row.id)) ?? row,
+    );
+  }
   return {
     ...cfg,
     models: {
@@ -145,12 +164,7 @@ function applyOllamaProviderConfig(
       mode: cfg.models?.mode ?? "merge",
       providers: {
         ...cfg.models?.providers,
-        ollama: capLocalOllamaProviderContext({
-          baseUrl,
-          api: "ollama",
-          apiKey: OLLAMA_DEFAULT_API_KEY,
-          models: buildOllamaModelsConfig(modelNames, discoveredModelsByName),
-        }),
+        ollama: provider,
       },
     },
   };
@@ -303,14 +317,22 @@ export async function promptAndConfigureOllama(params: {
   const defaultModelId =
     selectAppGuidedOllamaModelFromDiscovery(discoveredModelsByName.values()) ?? cloudDefaultModelId;
 
+  const config = applyOllamaProviderConfig(
+    cfg,
+    baseUrl,
+    mergeUniqueModelNames(suggestedModelNames, discoveredModelNames),
+    discoveredModelsByName,
+    configuredOllamaProvider(cfg),
+  );
+  const defaultRow =
+    defaultModelId &&
+    findAvailableOllamaModelName(
+      defaultModelId,
+      config.models?.providers?.ollama?.models?.map((row) => row.id) ?? [],
+    );
   return {
-    ...(defaultModelId ? { defaultModel: `ollama/${defaultModelId}` } : {}),
-    config: applyOllamaProviderConfig(
-      cfg,
-      baseUrl,
-      mergeUniqueModelNames(suggestedModelNames, discoveredModelNames),
-      discoveredModelsByName,
-    ),
+    ...(defaultRow ? { defaultModel: `ollama/${defaultRow}` } : {}),
+    config,
   };
 }
 
@@ -514,16 +536,13 @@ export async function configureOllamaNonInteractive(params: {
   return applyAgentDefaultModelPrimary(config, `ollama/${defaultModelId}`);
 }
 
-export async function ensureOllamaModelPulled(params: {
-  config: OpenClawConfig;
-  model: string;
-  prompter: WizardPrompter;
-}): Promise<void> {
+export async function ensureOllamaModelPulled(
+  params: Parameters<NonNullable<ProviderPlugin["onModelSelected"]>>[0],
+): Promise<void> {
   if (!params.model.startsWith("ollama/")) {
     return;
   }
-  const providers = params.config.models?.providers;
-  const provider = providers?.ollama ?? findNormalizedProviderValue(providers, "ollama");
+  const provider = configuredOllamaProvider(params.config);
   const baseUrl = readProviderBaseUrl(provider) ?? OLLAMA_DEFAULT_BASE_URL;
   const modelName = params.model.slice("ollama/".length);
   if (isOllamaCloudModel(modelName)) {
@@ -547,8 +566,15 @@ export async function ensureOllamaModelPulled(params: {
       `Ollama model ${modelName} only supports embeddings. Choose a chat model instead.`,
     );
   }
-  const selectedKey = getOllamaLatestDedupeKey(modelName);
-  const row = provider?.models?.find((entry) => getOllamaLatestDedupeKey(entry.id) === selectedKey);
+  const previous = params.providerBeforeSetup;
+  if (
+    !previous ||
+    (resolveOllamaApiBase(previous.baseUrl) === resolveOllamaApiBase(baseUrl) &&
+      findAvailableOllamaModelName(modelName, previous.modelIds))
+  ) {
+    return;
+  }
+  const row = provider?.models?.find((entry) => entry.id === modelName);
   if (
     row &&
     model.capabilities &&

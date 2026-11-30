@@ -324,6 +324,8 @@ export type ProviderOAuthProfileIdRepair = {
 
 export type ProviderModelSelectedContext = {
   config: OpenClawConfig;
+  /** Connection and model IDs before this setup attempt. Absent for a standalone selection. */
+  providerBeforeSetup?: { baseUrl?: string; modelIds: readonly string[] };
   model: string;
   prompter: WizardPrompter;
   agentDir?: string;

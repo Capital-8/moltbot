@@ -350,6 +350,11 @@ Cancelled preparation must reject after cleanup, not report a missing login.
 | `validateReplayTurns`             | Strict replay-turn validation before the embedded runner                                    |
 | `onModelSelected`                 | Post-selection callback (e.g. telemetry)                                                    |
 
+During provider setup, `onModelSelected` receives `providerBeforeSetup` with
+that provider’s previous base URL and configured model IDs. A standalone picker
+omits the field. Use it to distinguish rows created by this setup run from
+user-configured rows before changing their settings.
+
 Replay sanitation and validation hooks receive writable message copies. In-place
 edits remain part of replay when a hook returns `null` or `undefined`; validation
 then continues through the built-in validators. Return a replacement message

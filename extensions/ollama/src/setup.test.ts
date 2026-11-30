@@ -1,8 +1,10 @@
 import { createDeferred } from "openclaw/plugin-sdk/extension-shared";
+import { applyProviderAuthConfigPatch } from "openclaw/plugin-sdk/provider-auth";
 import type { WizardPrompter } from "openclaw/plugin-sdk/setup";
 import { jsonResponse, requestBodyText, requestUrl } from "openclaw/plugin-sdk/test-env";
 import { oversizedJsonResponse } from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildOllamaModelDefinition } from "./provider-models.js";
 import { ensureOllamaModelPulled, promptAndConfigureOllama } from "./setup.js";
 import { checkOllamaCloudAuth } from "./setup.runtime.js";
 import {
@@ -192,10 +194,117 @@ describe("ollama setup", () => {
       throw new Error("missing picker model");
     }
     row.contextTokens = 8192;
-    await ensureOllamaModelPulled({ config: result.config, model: "ollama/gemma4", prompter });
+    await ensureOllamaModelPulled({
+      config: result.config,
+      model: "ollama/gemma4",
+      prompter,
+      providerBeforeSetup: { modelIds: [] },
+    });
     expect(
       result.config.models?.providers?.ollama?.models?.find((m) => m.id === "gemma4"),
     ).toMatchObject({ input: ["text", "image"], contextTokens: 8192 });
+  });
+
+  it.each([false, true])(
+    "preserves a pinned image row after a picker download (rerun setup: %s)",
+    async (rerunSetup) => {
+      const pinned = {
+        ...buildOllamaModelDefinition("gemma4:latest", 8192, ["completion", "vision"]),
+        name: "My model",
+        contextTokens: 4096,
+      };
+      const config = {
+        models: {
+          providers: {
+            ollama: { baseUrl: "http://127.0.0.1:11434", models: [structuredClone(pinned)] },
+          },
+        },
+      };
+      const prompter = createLocalPrompter({
+        confirm: async () => false,
+        progress: () => ({ update: vi.fn(), stop: vi.fn() }),
+      });
+      const fetchMock = createOllamaFetchMock({
+        tags: [],
+        capabilities: { [pinned.id]: ["completion"] },
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const draft = rerunSetup
+        ? applyProviderAuthConfigPatch(
+            config,
+            (await promptAndConfigureOllama({ cfg: config, prompter })).config,
+          )
+        : config;
+      await ensureOllamaModelPulled({
+        config: draft,
+        model: `ollama/${pinned.id}`,
+        prompter,
+        ...(rerunSetup && {
+          providerBeforeSetup: {
+            baseUrl: config.models.providers.ollama.baseUrl,
+            modelIds: [pinned.id],
+          },
+        }),
+      });
+      expect(fetchMock.mock.calls.map((call) => requestUrl(call[0]))).toContain(
+        "http://127.0.0.1:11434/api/pull",
+      );
+      expect(draft.models?.providers?.ollama?.models).toEqual([pinned]);
+    },
+  );
+
+  it("enriches the selected row on a new host, not a retained alias from the old host", async () => {
+    const oldHost = "http://127.0.0.1:11436";
+    const oldRow = buildOllamaModelDefinition("gemma4:latest", 8192, ["completion"]);
+    const cfg = { models: { providers: { Ollama: { baseUrl: oldHost, models: [oldRow] } } } };
+    const prompter = createLocalPrompter({
+      confirm: async () => false,
+      progress: () => ({ update: vi.fn(), stop: vi.fn() }),
+    });
+    vi.stubGlobal(
+      "fetch",
+      createOllamaFetchMock({ tags: [], capabilities: { gemma4: ["completion", "vision"] } }),
+    );
+    const { config } = await promptAndConfigureOllama({ cfg, prompter });
+    const draft = applyProviderAuthConfigPatch(cfg, config);
+    await ensureOllamaModelPulled({
+      config: draft,
+      model: "ollama/gemma4",
+      prompter,
+      providerBeforeSetup: { baseUrl: oldHost, modelIds: [oldRow.id] },
+    });
+    expect(
+      draft.models?.providers?.ollama?.models?.find((row) => row.id === "gemma4")?.input,
+    ).toEqual(["text", "image"]);
+    expect(
+      draft.models?.providers?.ollama?.models?.find((row) => row.id === oldRow.id)?.input,
+    ).toEqual(["text"]);
+  });
+
+  it("recommends the configured spelling of a discovered latest tag", async () => {
+    const cfg = {
+      models: {
+        providers: {
+          ollama: {
+            baseUrl: "http://127.0.0.1:11434",
+            models: [buildOllamaModelDefinition("gemma4", 32768, ["completion"])],
+          },
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      createOllamaFetchMock({
+        tags: ["gemma4:latest"],
+        show: { "gemma4:latest": 65536 },
+        capabilities: { "gemma4:latest": ["tools", "completion", "vision"] },
+      }),
+    );
+    const result = await promptAndConfigureOllama({ cfg, prompter: createLocalPrompter() });
+    expect(result.defaultModel).toBe("ollama/gemma4");
+    expect(
+      applyProviderAuthConfigPatch(cfg, result.config).models?.providers?.ollama?.models,
+    ).toEqual(cfg.models.providers.ollama.models);
   });
 
   it("skips a broken model and continues setup when one inspection fails", async () => {

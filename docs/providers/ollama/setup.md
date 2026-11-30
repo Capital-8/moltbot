@@ -59,7 +59,7 @@ sidebarTitle: "Setup"
         check without requiring it to be loaded already.
       </Step>
       <Step title="Select a model">
-        `Cloud + Local` and `Local only` prompt for an Ollama base URL and inspect installed models; an `ollama.com` URL is rejected there because hosted access belongs to **Ollama Cloud**. If no tools-capable model is found, setup can ask permission to pull a recommended model. When the model picker downloads your selection, setup checks its capabilities before saving it so a vision-capable model can receive images in chat. An installed `:latest` tag such as `gemma4:latest` is shown once instead of duplicating `gemma4`. `Cloud + Local` also checks whether the host is signed in for cloud access.
+        `Cloud + Local` and `Local only` prompt for an Ollama base URL and inspect installed models; an `ollama.com` URL is rejected there because hosted access belongs to **Ollama Cloud**. If no tools-capable model is found, setup can ask permission to pull a recommended model. When the picker downloads a model for a new setup row, setup checks its capabilities so a vision-capable model can receive images in chat. Selecting an existing row in `openclaw configure --section model` does not change its input types, even if the model needs downloading. An installed `:latest` tag such as `gemma4:latest` is shown once instead of duplicating `gemma4`. `Cloud + Local` also checks whether the host is signed in for cloud access.
       </Step>
       <Step title="Verify">
         ```bash
@@ -96,8 +96,10 @@ sidebarTitle: "Setup"
 
     Existing configured embedding rows are not deleted. Remove them from
     `models.providers.ollama.models`, or rerun Ollama onboarding to rebuild the
-    list. Re-onboarding replaces that provider's model catalog, so preserve any
-    custom model entries you want to keep before running it.
+    list. Interactive setup keeps matching rows for the same Ollama host, including
+    explicit input types and a `:latest` alias. To repair an older text-only row
+    for a vision model, add `image` to that row’s `input` or remove the row before
+    rerunning setup with the model installed.
 
   </Tab>
 

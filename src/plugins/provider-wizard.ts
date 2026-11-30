@@ -7,6 +7,7 @@ import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
+import { normalizeProviderAuthRows } from "./provider-auth-choice-helpers.js";
 import type { ProviderAuthChoiceMetadata } from "./provider-auth-choices.js";
 import {
   parseProviderPluginMethodChoice,
@@ -207,6 +208,7 @@ export function resolveProviderPluginChoiceCore(params: {
 
 export async function runProviderModelSelectedHookCore(params: {
   config: OpenClawConfig;
+  configBeforeSetup?: OpenClawConfig;
   model: string;
   prompter: WizardPrompter;
   agentDir?: string;
@@ -252,8 +254,17 @@ export async function runProviderModelSelectedHookCore(params: {
     return;
   }
 
+  const previousProvider = normalizeProviderAuthRows(params.configBeforeSetup)?.models?.providers?.[
+    selectedProviderId
+  ];
   await provider.onModelSelected({
     config: params.config,
+    ...(params.configBeforeSetup && {
+      providerBeforeSetup: {
+        baseUrl: previousProvider?.baseUrl,
+        modelIds: previousProvider?.models?.map((row) => row.id) ?? [],
+      },
+    }),
     model: params.model,
     prompter: params.prompter,
     agentDir: params.agentDir,
