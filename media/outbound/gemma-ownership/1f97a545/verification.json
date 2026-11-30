@@ -1,0 +1,302 @@
+{
+  "head": "1f97a545f7af1be4d395c001cc72c089ff020884",
+  "tree": "2257ad37e19ec7ee233d20ab8056dca7245b1073",
+  "base": "5d8be7296a41d81ebaf0cba3770719abfb4d3690",
+  "patchSha256": "5b3f09e2450ae009290c4e80a9368acc81e1fa672c27adfaa0fdf41c3e987000",
+  "manifestSha256": "f0fb6731bcc7179bba21a43485c5a7e87bc4a635e09bed186839c269ee18097b",
+  "environment": "Fresh AWS Pond, 32 vCPU, isolated CLI home per flow, genuine Ollama 0.40.19 via a loopback recording proxy",
+  "runs": {
+    "build": "https://crabbox.openclaw.ai/portal/runs/run_9bddbfe5880b18a3199143ab919dfabb",
+    "quality": "https://crabbox.openclaw.ai/portal/runs/run_b5cc1ea28ff8f3675742dd3a8afadf2b",
+    "classic": "https://crabbox.openclaw.ai/portal/runs/run_741a897282b5596508402de051d91492",
+    "configure": "https://crabbox.openclaw.ai/portal/runs/run_e1c896398ae96d32d6455ad4ca193609",
+    "switch-retry": "https://crabbox.openclaw.ai/portal/runs/run_e1b9477fe12853c55dc12a1de048d131",
+    "switch-receipt": "https://crabbox.openclaw.ai/portal/runs/run_a0c03d256e83f19f9b453156f0da6026"
+  },
+  "fresh": {
+    "choices": [
+      "Ollama (detected)",
+      "Ollama",
+      "Local only",
+      "decline gemma4:e4b",
+      "Browse all models",
+      "ollama/gemma4"
+    ],
+    "fixture": {
+      "width": 192,
+      "height": 128,
+      "bytes": 420,
+      "sha256": "87d8b1d89da2a1d12b23c0ce962ac861f9a8cccdf6d0759c7666f516ec541a00",
+      "expectedColors": [
+        "red",
+        "blue"
+      ]
+    },
+    "setupWire": [
+      {
+        "id": 1,
+        "path": "/api/tags",
+        "status": 200,
+        "models": []
+      },
+      {
+        "id": 2,
+        "path": "/api/tags",
+        "status": 200,
+        "models": []
+      },
+      {
+        "id": 3,
+        "path": "/api/tags",
+        "status": 200,
+        "models": []
+      },
+      {
+        "id": 4,
+        "path": "/api/tags",
+        "status": 200,
+        "models": []
+      },
+      {
+        "id": 5,
+        "path": "/api/tags",
+        "status": 200,
+        "models": []
+      },
+      {
+        "id": 6,
+        "path": "/api/pull",
+        "model": "gemma4",
+        "status": 200,
+        "pullSuccess": true
+      },
+      {
+        "id": 7,
+        "path": "/api/show",
+        "model": "gemma4",
+        "status": 200,
+        "capabilities": [
+          "completion",
+          "vision",
+          "audio",
+          "tools",
+          "thinking"
+        ]
+      }
+    ],
+    "saved": {
+      "default": "ollama/gemma4",
+      "providerApi": "ollama",
+      "selectedModelDeclared": true,
+      "modelId": "gemma4",
+      "selectedInput": [
+        "text",
+        "image"
+      ]
+    },
+    "gateway": {
+      "send": {
+        "accepted": true,
+        "status": "started",
+        "runIdMatches": true
+      },
+      "wait": {
+        "status": "ok"
+      },
+      "history": {
+        "userMarkerFound": true,
+        "assistantAfterUser": 1,
+        "reply": {
+          "bytes": 8,
+          "sha256": "3d520d086bf281d04ce162531fb094148e5aa1181b30fe44631732b9dbf57a72",
+          "colors": [
+            "red",
+            "blue"
+          ],
+          "expectedColorOrder": true,
+          "reportsMissingImage": false
+        }
+      },
+      "assessment": {
+        "explicitImageRejectionBeforeRequest": false,
+        "firstRequestOmittedImages": false,
+        "firstRequestAndGatewayReplyCorrect": true
+      }
+    },
+    "providerRequest": {
+      "id": 12,
+      "path": "/api/chat",
+      "model": "gemma4",
+      "imageCount": 1,
+      "markedUserImages": [
+        {
+          "bytes": 420,
+          "sha256": "87d8b1d89da2a1d12b23c0ce962ac861f9a8cccdf6d0759c7666f516ec541a00",
+          "format": "png"
+        }
+      ],
+      "exactInMarkedMessage": true,
+      "exactElsewhere": false,
+      "response": {
+        "status": 200,
+        "complete": true,
+        "done": true,
+        "doneReason": "stop",
+        "replyBytes": 8,
+        "replySha256": "3d520d086bf281d04ce162531fb094148e5aa1181b30fe44631732b9dbf57a72",
+        "replyColors": [
+          "red",
+          "blue"
+        ],
+        "reportsMissingImage": false
+      }
+    },
+    "directControl": {
+      "status": 200,
+      "done": true,
+      "reply": {
+        "bytes": 8,
+        "sha256": "3d520d086bf281d04ce162531fb094148e5aa1181b30fe44631732b9dbf57a72",
+        "colors": [
+          "red",
+          "blue"
+        ],
+        "expectedColorOrder": true,
+        "reportsMissingImage": false
+      }
+    }
+  },
+  "configure": {
+    "pull": [
+      {
+        "model": "smollm2:135m",
+        "status": 200,
+        "success": true
+      }
+    ],
+    "daemonCapabilities": {
+      "capabilities": [
+        "completion"
+      ]
+    },
+    "effectivePrimary": "ollama/smollm2:135m",
+    "authoredRow": {
+      "id": "smollm2:135m",
+      "name": "Pinned tiny model",
+      "input": [
+        "text",
+        "image"
+      ],
+      "reasoning": false,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "contextWindow": 8192,
+      "maxTokens": 1024
+    },
+    "savedRow": {
+      "id": "smollm2:135m",
+      "name": "Pinned tiny model",
+      "input": [
+        "text",
+        "image"
+      ],
+      "reasoning": false,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "contextWindow": 8192,
+      "maxTokens": 1024
+    }
+  },
+  "switch": {
+    "previousHost": "http://127.0.0.1:11436",
+    "oldRow": {
+      "id": "gemma4:latest",
+      "name": "My pinned Gemma",
+      "input": [
+        "text"
+      ],
+      "reasoning": false,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "contextWindow": 32768,
+      "maxTokens": 2048
+    },
+    "pull": [
+      {
+        "model": "gemma4",
+        "status": 200,
+        "success": true
+      }
+    ],
+    "daemonCapabilities": {
+      "capabilities": [
+        "completion",
+        "vision",
+        "audio",
+        "tools",
+        "thinking"
+      ]
+    },
+    "saved": {
+      "primary": "ollama/gemma4",
+      "host": "http://127.0.0.1:11434",
+      "exact": [
+        {
+          "id": "gemma4",
+          "name": "gemma4",
+          "reasoning": false,
+          "input": [
+            "text",
+            "image"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 128000,
+          "maxTokens": 16384,
+          "compat": {
+            "supportsTools": true,
+            "supportsUsageInStreaming": true,
+            "supportsJsonSchemaResponseFormat": true
+          },
+          "contextTokens": 32768
+        }
+      ],
+      "retained": [
+        {
+          "id": "gemma4:latest",
+          "name": "My pinned Gemma",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 32768,
+          "maxTokens": 2048,
+          "api": "ollama"
+        }
+      ]
+    }
+  },
+  "baseline": "Previously completed controls only; no baseline replay. See ../verification.log (intermediate final results in that log are not evidence for this commit)."
+}

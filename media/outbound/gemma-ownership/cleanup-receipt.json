@@ -1,0 +1,11 @@
+{
+  "observedAt": "2026-11-30T06:14:31Z",
+  "id": "cbx_28d151b63d0c",
+  "provider": "aws",
+  "state": "released",
+  "ready": false,
+  "hasHost": false,
+  "cleanupStatus": "complete",
+  "cleanupCompletedAt": "2026-11-30T06:14:28.480Z",
+  "provisioningResourceMayExist": false
+}
