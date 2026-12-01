@@ -1,12 +1,14 @@
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { CliSessionBinding, InternalSessionEntry, SessionEntry } from "../config/sessions.js";
 import { patchSessionEntryCore } from "../config/sessions/session-accessor.js";
+import { isIndexedSessionEntry } from "../config/sessions/session-entry-codec.js";
 import { readSessionEntryInWorker } from "../config/sessions/session-entry-read-runtime.js";
 import {
   sessionEntryCommitGuardOptions,
   composeSessionSourceAssertion,
   type SessionSourceAssertion,
 } from "../config/sessions/session-source-authority.js";
+import { prepareSessionTranscriptHydration } from "../config/sessions/session-transcript-hydration.js";
 import { formatErrorMessageForDisplay } from "../infra/error-diagnostics.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -175,7 +177,13 @@ export function buildCliSessionForkRunParams(
       claimed = current;
       return true;
     },
-    persistCliSessionForkSuccessor: async (successorCliSessionId: string) => {
+    persistCliSessionForkSuccessor: async (
+      successorCliSessionId: string,
+      checkpoint?: Pick<
+        CliSessionBinding,
+        "resumeCheckpointId" | "reseedReceipt" | "compactionAnchor"
+      >,
+    ) => {
       const persisted =
         claimed &&
         successorCliSessionId !== expectedCliSessionId &&
@@ -183,7 +191,12 @@ export function buildCliSessionForkRunParams(
           { ...params, assertCommitAllowed: assertCurrent },
           (binding) =>
             binding.forkNextResume
-              ? { ...binding, sessionId: successorCliSessionId, forkNextResume: undefined }
+              ? {
+                  ...binding,
+                  ...checkpoint,
+                  sessionId: successorCliSessionId,
+                  forkNextResume: undefined,
+                }
               : undefined,
           claimed,
         ));
@@ -205,30 +218,55 @@ function getResumedCliSessionBinding(
   return stored?.sessionId === resultBinding?.sessionId ? stored : undefined;
 }
 
+/** Only an unrestricted native compact may use the local input tip. A pinned fork has a narrower prefix. */
+export async function readCliCompactionInputTip(target: {
+  agentId: string;
+  sessionId: string;
+  sessionKey: string;
+  storePath: string;
+}) {
+  try {
+    const [last] = await prepareSessionTranscriptHydration(target).readRecentActiveEvents(1);
+    return isIndexedSessionEntry(last) ? { id: last.id, type: last.type } : undefined;
+  } catch {
+    createSubsystemLogger("agents/cli-runner").warn(
+      "Could not anchor the native summary in local history",
+    );
+    return undefined;
+  }
+}
+
 /** Compaction rewrites the native transcript, not its account, cursor, or reuse fingerprints. */
 export async function persistCliCompactionCheckpoint(
   params: CliSessionStoreTarget & {
     expectedSession: InternalSessionEntry;
     binding: CliSessionBinding;
+    inputTip: Awaited<ReturnType<typeof readCliCompactionInputTip>>;
     assertCommitAllowed?: SessionSourceAssertion;
   },
 ): Promise<void> {
+  const checkpointId = params.binding.resumeCheckpointId;
   await patchCliSessionBindingInStore({
     ...params,
     preserveActivity: true,
     skipMaintenance: true,
     update: (entry) => {
       const current = getResumedCliSessionBinding(entry, params.provider, params.binding);
-      if (
-        !current ||
-        current.forkNextResume ||
-        current.resumeCheckpointId === params.binding.resumeCheckpointId
-      ) {
+      if (!current || current.forkNextResume || current.resumeCheckpointId === checkpointId) {
         return false;
       }
+      // A saved successor already identifies the input prefix; a rewrite does not consume later local rows.
+      const covered =
+        current.compactionAnchor?.checkpointId === current.resumeCheckpointId
+          ? current.compactionAnchor?.entryId
+          : undefined;
+      const tip = params.inputTip;
+      // A directly observed reset closes the previous local window; it is not a message.
+      const entryId = tip?.type === "reset" ? tip.id : (covered ?? tip?.id);
       setCliSessionBinding(entry, params.provider, {
         ...current,
-        resumeCheckpointId: params.binding.resumeCheckpointId,
+        resumeCheckpointId: checkpointId,
+        compactionAnchor: checkpointId && entryId ? { checkpointId, entryId } : undefined,
       });
       return true;
     },

@@ -7,6 +7,7 @@ import {
 import { selectResetKeptEntries } from "../../../packages/agent-core/src/harness/session/tool-result-pairing.js";
 import { formatContextJsonBlock } from "../../auto-reply/reply/channel-prompt-context.js";
 import { markInboundContextLabel } from "../../auto-reply/reply/inbound-context-marker.js";
+import { resolveCliTranscriptResumeStart } from "../../config/sessions/cli-session-binding.js";
 import {
   waitForSessionTranscriptProjection,
   type SessionTranscriptRuntimeTarget,
@@ -42,6 +43,7 @@ import {
   type SessionMessageEntry,
 } from "../sessions/session-manager.js";
 import { cliBackendLog } from "./log.js";
+import { CLI_SESSION_RESEED_CURRENCY_GUIDANCE, wrapCliReseedPrompt } from "./reseed-envelope.js";
 import {
   readTranscriptRunMetadata,
   resolveResetWindowStart,
@@ -67,8 +69,6 @@ type CliSessionHistoryParams = {
   sessionManager?: SessionManager;
   sessionTarget?: SessionTranscriptRuntimeTarget;
 };
-const CLI_SESSION_RESEED_CURRENCY_GUIDANCE =
-  "[Recovered history may be stale; verify current and time-sensitive facts before acting.]";
 
 type CliSessionReseedMessage =
   | { role: "compactionSummary"; summary: string; timestamp?: string }
@@ -132,93 +132,63 @@ function renderHistoryMessage(entry: CliSessionReseedMessage): string | undefine
   return `${timestamp ? `[${timestamp}] ` : ""}${role}: ${text}`;
 }
 
-export function buildCliSessionHistoryPrompt(params: {
-  messages: CliSessionReseedMessage[];
-  prompt: string;
-  maxHistoryChars?: number;
-}): string | undefined {
-  const maxHistoryChars = params.maxHistoryChars ?? MAX_CLI_SESSION_RESEED_HISTORY_CHARS;
-  const historyBudget = maxHistoryChars - CLI_SESSION_RESEED_CURRENCY_GUIDANCE.length - "\n".length;
+export function renderCliSessionHistory(
+  messages: CliSessionReseedMessage[],
+  historyBudget = MAX_CLI_SESSION_RESEED_HISTORY_CHARS,
+  truncationNotice = "",
+): string | undefined {
   if (historyBudget <= 0) {
     return undefined;
   }
 
   // Pin the leading compaction summary; tail-slicing the whole transcript would
   // discard it whenever the recent turns exceed the budget.
-  const firstEntry = params.messages[0];
+  const firstEntry = messages[0];
   const firstIsCompaction = firstEntry?.role === "compactionSummary";
   const summaryRendered = firstIsCompaction ? renderHistoryMessage(firstEntry) : undefined;
-  const tailMessages = firstIsCompaction ? params.messages.slice(1) : params.messages;
+  const tailMessages = firstIsCompaction ? messages.slice(1) : messages;
 
   const tailRaw = tailMessages.map(renderHistoryMessage).filter(Boolean).join("\n\n").trim();
 
-  const truncationMarker = "[OpenClaw reseed history truncated; older turns dropped]";
-  const renderTruncatedTail = (raw: string, budget: number): string => {
-    if (budget <= truncationMarker.length + "\n".length) {
-      return sliceUtf16Safe(raw, -budget).trimStart();
-    }
-    const tailBudget = budget - truncationMarker.length - "\n".length;
-    return `${truncationMarker}\n${sliceUtf16Safe(raw, -tailBudget).trimStart()}`;
-  };
-  const renderTruncatedSummaryWithTail = (renderedSummary: string): string => {
-    if (historyBudget <= truncationMarker.length + "\n".length) {
-      return tailRaw.length > 0
-        ? sliceUtf16Safe(tailRaw, -historyBudget).trimStart()
-        : truncateUtf16Safe(renderedSummary, historyBudget).trimEnd();
-    }
-    const tailBudget =
-      tailRaw.length > 0 ? Math.min(tailRaw.length, Math.floor(historyBudget / 2)) : 0;
-    const separatorBudget = tailBudget > 0 ? 2 : 1;
-    const summaryBudget = Math.max(
-      0,
-      historyBudget - truncationMarker.length - separatorBudget - tailBudget,
-    );
-    const summaryTruncated = truncateUtf16Safe(renderedSummary, summaryBudget).trimEnd();
-    const tailTruncated = tailBudget > 0 ? sliceUtf16Safe(tailRaw, -tailBudget).trimStart() : "";
-    return [truncationMarker, summaryTruncated, tailTruncated].filter(Boolean).join("\n");
-  };
-
-  let renderedHistory: string;
-  if (summaryRendered) {
-    if (summaryRendered.length >= historyBudget) {
-      // Oversize summaries must still leave room for recent exact turns.
-      renderedHistory = renderTruncatedSummaryWithTail(summaryRendered);
-    } else if (tailRaw.length === 0) {
-      renderedHistory = summaryRendered;
-    } else {
-      const summaryBlock = `${summaryRendered}\n\n`;
-      const remainingBudget = historyBudget - summaryBlock.length;
-      if (tailRaw.length <= remainingBudget) {
-        renderedHistory = `${summaryBlock}${tailRaw}`;
-      } else if (remainingBudget <= truncationMarker.length + "\n".length) {
-        // Share the budget with the tail when the truncation marker would not fit.
-        renderedHistory = renderTruncatedSummaryWithTail(summaryRendered);
-      } else {
-        renderedHistory = `${summaryBlock}${renderTruncatedTail(tailRaw, remainingBudget)}`;
-      }
-    }
-  } else {
-    renderedHistory =
-      tailRaw.length > historyBudget ? renderTruncatedTail(tailRaw, historyBudget) : tailRaw;
+  const summary = summaryRendered ?? "";
+  const gap = summary && tailRaw ? "\n\n" : "";
+  if (summary.length + gap.length + tailRaw.length <= historyBudget) {
+    return summary + gap + tailRaw || undefined;
   }
 
-  if (!renderedHistory) {
-    return undefined;
-  }
+  // Reserve recent turns before allocating space to the summary or an optional notice.
+  // If either side is short, the other gets its unused space.
+  const recentReserve = Math.min(tailRaw.length, Math.ceil(historyBudget / 2));
+  const prefix =
+    truncationNotice && truncationNotice.length + 1 < historyBudget - recentReserve
+      ? `${truncationNotice}\n`
+      : "";
+  const available = historyBudget - prefix.length;
+  const head = truncateUtf16Safe(
+    summary,
+    Math.max(0, available - recentReserve - gap.length),
+  ).trimEnd();
+  const separator = head && tailRaw ? gap : "";
+  const tailRoom = available - head.length - separator.length;
+  const tail = tailRaw && tailRoom > 0 ? sliceUtf16Safe(tailRaw, -tailRoom).trimStart() : "";
+  // Mark the first truncated part in ordinary reseed prompts; native restores are data only.
+  return head && head === summary
+    ? head + separator + prefix + tail
+    : prefix + head + separator + tail || undefined;
+}
 
-  return [
-    "Continue this conversation using the OpenClaw transcript below as prior session history.",
-    "Treat it as authoritative context for this fresh CLI session.",
-    "",
-    "<conversation_history>",
-    CLI_SESSION_RESEED_CURRENCY_GUIDANCE,
-    renderedHistory,
-    "</conversation_history>",
-    "",
-    "<next_user_message>",
-    params.prompt,
-    "</next_user_message>",
-  ].join("\n");
+export function buildCliSessionHistoryPrompt(params: {
+  messages: CliSessionReseedMessage[];
+  prompt: string;
+  maxHistoryChars?: number;
+}): string | undefined {
+  const maxHistoryChars = params.maxHistoryChars ?? MAX_CLI_SESSION_RESEED_HISTORY_CHARS;
+  const renderedHistory = renderCliSessionHistory(
+    params.messages,
+    maxHistoryChars - CLI_SESSION_RESEED_CURRENCY_GUIDANCE.length - "\n".length,
+    "[OpenClaw reseed history truncated; older turns dropped]",
+  );
+  return renderedHistory && wrapCliReseedPrompt(renderedHistory, params.prompt);
 }
 
 function loadCliMemoryEntries(sessionManager: SessionManager, hooks = false): SessionEntry[] {
@@ -329,6 +299,30 @@ async function loadCliSessionEntries({
       return [];
     }
     throw error;
+  }
+}
+
+/** Map a retained native fork pin on the copied branch, before the SDK's UUID remap. */
+export async function readCliForkCheckpointEntryId(
+  target: SessionTranscriptRuntimeTarget,
+  binding: CliSessionBinding,
+  abortSignal?: AbortSignal,
+) {
+  if (!binding.forkNextResume) {
+    return undefined;
+  }
+  try {
+    const entries = await loadCliSessionEntries({ sessionTarget: target, abortSignal });
+    const start = resolveCliTranscriptResumeStart({
+      entries,
+      binding,
+      windowStart: resolveResetWindowStart(entries),
+    });
+    return start === undefined ? undefined : entries[start - 1]?.id;
+  } catch {
+    abortSignal?.throwIfAborted();
+    cliBackendLog.warn("Could not locate the native fork point in the copied transcript");
+    return undefined;
   }
 }
 
