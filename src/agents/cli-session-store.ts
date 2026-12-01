@@ -12,6 +12,7 @@ import { prepareSessionTranscriptHydration } from "../config/sessions/session-tr
 import { formatErrorMessageForDisplay } from "../infra/error-diagnostics.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isStoppedPartialMessage } from "../shared/transcript-only-openclaw-assistant.js";
 import { appendAgentRunFailure, hasCommittedCliFinalReply } from "./agent-run-result.js";
 import {
   applyCliSessionBindingResult,
@@ -226,7 +227,13 @@ export async function readCliCompactionInputTip(target: {
   storePath: string;
 }) {
   try {
-    const [last] = await prepareSessionTranscriptHydration(target).readRecentActiveEvents(1);
+    const tail = await prepareSessionTranscriptHydration(target).readRecentActiveEvents(2);
+    const tip = tail.at(-1);
+    // Stop saves the streamed answer locally. Native compaction can cover its input alone.
+    const last =
+      isIndexedSessionEntry(tip) && tip.type === "message" && isStoppedPartialMessage(tip.message)
+        ? tail.at(-2)
+        : tip;
     return isIndexedSessionEntry(last) ? { id: last.id, type: last.type } : undefined;
   } catch {
     createSubsystemLogger("agents/cli-runner").warn(

@@ -584,7 +584,10 @@ conversation fork stays pinned to the parent's recorded checkpoint. If that chec
 is present in the copied chat history and the history account boundary permits replay,
 the fork also receives stopped replies after it and their matching chat prompts.
 After a manual compaction, OpenClaw uses the chat position saved with Claude's
-summary checkpoint. An older summary checkpoint without a saved position does not replay stopped turns.
+summary checkpoint. If you stop a streaming reply and then compact that chat,
+the fork receives the partial answer alongside the summary. Claude already
+received your prompt during compaction.
+An older summary checkpoint without a saved position does not replay stopped turns.
 It does not receive the parent's later messages or the ordinary same-session handoff.
 The resumed session already holds this conversation; supplying its newly committed
 rows does not grant permission to seed another native session with older history.
