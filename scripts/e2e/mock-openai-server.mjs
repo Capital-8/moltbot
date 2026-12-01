@@ -770,6 +770,16 @@ function mcpCodeModeApiFileEvents(body, bodyText) {
   );
 }
 
+function cronMcpCleanupEvents(body, bodyText) {
+  const tool = "cronCleanupProbe__cleanup_probe";
+  if (successMarker !== "OPENCLAW_CRON_MCP_CLEANUP_OK" || !hasDeclaredTool(bodyText, tool)) {
+    return null;
+  }
+  return hasCurrentTurnToolOutput(body.input ?? [])
+    ? responseEvents(successMarker)
+    : toolCallEvents(tool, {});
+}
+
 function mcpAppConformanceEvents(body, bodyText) {
   const allText = collectText(body).join("\n");
   if (!/mcp app conformance qa check/i.test(allText)) {
@@ -910,6 +920,7 @@ const server = http.createServer((req, res) => {
       if (!selectedResponse) {
         const events =
           agentPluginBundleEvents(body, inferenceFacts) ??
+          cronMcpCleanupEvents(body, bodyText) ??
           mcpAppConformanceEvents(body, bodyText) ??
           mcpCodeModeApiFileEvents(body, bodyText) ??
           progressDraftEvents(body, bodyText) ??
