@@ -31,6 +31,8 @@ export async function reconcileGatewayServiceDefinition(params: {
   env: GatewayServiceEnv;
   root: string | undefined;
   command: GatewayServiceCommandConfig | null;
+  /** Repeat the planner's registration read when it used native launcher metadata. */
+  readPlannedCommand?: () => Promise<GatewayServiceCommandConfig | null>;
   expectedCommand: GatewayServiceExpectedCommand;
   install: (hooks: GatewayServiceDefinitionTransactionHooks) => Promise<void>;
   warn: (message: string) => void;
@@ -71,9 +73,9 @@ export async function reconcileGatewayServiceDefinition(params: {
       command,
       assertCurrent,
       inspect: async () => {
-        const current = await resolveGatewayService().readCommand(params.env, {
-          requireEffective: true,
-        });
+        const current = params.readPlannedCommand
+          ? await params.readPlannedCommand()
+          : await resolveGatewayService().readCommand(params.env, { requireEffective: true });
         assertCurrent();
         if (!isDeepStrictEqual(current, command)) {
           throw new Error("Gateway service definition changed during inspection.");

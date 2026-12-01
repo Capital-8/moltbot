@@ -11,6 +11,7 @@ import { mergeGatewayServiceEnv } from "../daemon/service-env-merge.js";
 import { sanitizeServiceInspectionError } from "../daemon/service-inspection-error.js";
 import { resolveServiceEntrypoint } from "../daemon/service-layout.js";
 import { withGatewayServiceOperationLock } from "../daemon/service-operation-lock.js";
+import { readGatewayRebindCommand } from "../daemon/service-rebind.js";
 import type { GatewayServiceDefinitionTransactionHooks } from "../daemon/service-stage.js";
 import {
   hasGatewayServiceLauncherOverride,
@@ -100,6 +101,8 @@ export async function installDoctorGatewayService(
           env: params.args.env,
           root: params.repair.root,
           command: params.command,
+          readPlannedCommand: () =>
+            readGatewayRebindCommand(params.service.readCommand, params.args.env),
           expectedCommand: params.args,
           install: publish,
           warn: (message) => note(message, "Gateway service definition"),

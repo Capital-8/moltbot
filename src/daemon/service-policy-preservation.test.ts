@@ -157,11 +157,13 @@ it.each(["migrated", "registration-rejected"])(
       warnings.push(String(message));
     });
     const runtime = { log: vi.fn(), error: vi.fn(), exit: vi.fn() };
+    const registered = { ...f.command, workingDirectory: directory, managedDefinition: f.command };
     await installDoctorGatewayService({
       service: createMockGatewayService({
+        readCommand: async (_env, options) => (options?.requireLoaded ? registered : f.command),
         install: async (args) => void (await installScheduledTask(args)),
       }),
-      command: f.command,
+      command: registered,
       maintenance: { assertCurrent: f.assertCurrent, assertReadCurrent: f.assertCurrent },
       repair: { kind: "definition", root: "/old" },
       args: { ...f.command, env: f.env, stdout: new PassThrough() },

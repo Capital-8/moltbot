@@ -26,6 +26,7 @@ import {
   SERVICE_AUDIT_CODES,
 } from "../daemon/service-audit.js";
 import { mergeGatewayServiceEnv } from "../daemon/service-env-merge.js";
+import { sanitizeServiceInspectionError } from "../daemon/service-inspection-error.js";
 import {
   inspectGatewayServiceInstallationDrift,
   summarizeGatewayServiceLayout,
@@ -33,6 +34,7 @@ import {
 import { readManagedServiceEnvKeysFromEnvironment } from "../daemon/service-managed-env.js";
 import { readGatewayRebindCommand } from "../daemon/service-rebind.js";
 import {
+  type GatewayServiceCommandConfig,
   assertServiceDefinitionWritable,
   hasGatewayServiceLauncherOverride,
   resolveManagedGatewayServiceCommand,
@@ -44,6 +46,7 @@ import { NON_DEFAULT_INSTALL_SERVICE_SKIP_REASON } from "../infra/gateway-superv
 import { formatInstallOwnerMessage, readInstallOwner } from "../infra/install-owner.js";
 import { resolveOpenClawPackageRoot } from "../infra/openclaw-root.js";
 import { parseTcpPortFromArgs } from "../infra/tcp-port.js";
+import { hasCommandProcessCleanupError } from "../process/exec-result.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { resolveGatewayDaemonRuntime } from "./daemon-runtime.js";
 import {
@@ -166,11 +169,24 @@ export async function maybeRepairGatewayServiceConfig(
 
   const platform = process.platform;
   const service = resolveGatewayService();
-  const command = await (
-    platform === "win32"
-      ? readGatewayRebindCommand(service.readCommand, process.env)
-      : service.readCommand(process.env)
-  ).catch(() => null);
+  let command: GatewayServiceCommandConfig | null;
+  if (platform === "win32") {
+    try {
+      command = await readGatewayRebindCommand(service.readCommand, process.env);
+    } catch (error) {
+      if (hasCommandProcessCleanupError(error)) {
+        throw error;
+      }
+      auditUi.reportGatewayServiceFailure(
+        sanitizeServiceInspectionError(error).message,
+        runtime,
+        options.onFinding,
+      );
+      return cfg;
+    }
+  } else {
+    command = await service.readCommand(process.env).catch(() => null);
+  }
   if (!command) {
     const audit = await auditGatewayServiceConfig({
       env: process.env,
