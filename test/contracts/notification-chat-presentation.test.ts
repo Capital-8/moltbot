@@ -101,7 +101,7 @@ describe("notification chat payload across channels", () => {
     const rendered = await deliverThrough(telegramPlugin.outbound);
     expect(rendered.text).toBe(
       [
-        `<b><a href="${URL}">Fix login redirect</a></b>`,
+        `**[Fix login redirect](<${URL}>)**`,
         "Fixed the redirect loop and pushed the branch. Nothing is needed from you.",
       ].join("\n\n"),
     );

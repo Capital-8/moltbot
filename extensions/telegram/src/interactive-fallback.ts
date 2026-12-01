@@ -157,7 +157,7 @@ export const applyTextToPayload = (payload: ReplyPayload, text: string): ReplyPa
 /** Convert portable presentation into the one Telegram payload shape used by every send funnel. */
 export function canonicalizeTelegramPresentationPayload(
   payload: ReplyPayload,
-  options?: { allowWebAppButtons?: boolean; richTables?: boolean },
+  options?: { allowWebAppButtons?: boolean; richTables?: boolean; htmlText?: boolean },
 ): ReplyPayload {
   const telegramData = payload.channelData?.telegram as
     | (Record<string, unknown> & {
@@ -253,11 +253,14 @@ export function canonicalizeTelegramPresentationPayload(
   );
   const buttons = existingButtons ?? presentationButtons;
 
-  // A linked title is a bold HTML link, which Telegram's text rendering keeps as authored.
+  // A linked title is a bold link in the text's own syntax. Markdown text is parsed again
+  // before sending, so its title is escaped as literal Markdown, never as HTML.
   const { title, titleUrl, ...untitled } = presentation;
   const linkedTitle =
     title && titleUrl
-      ? `<b><a href="${escapeTelegramHtmlAttr(titleUrl)}">${escapeTelegramHtml(title)}</a></b>`
+      ? options?.htmlText === true
+        ? `<b><a href="${escapeTelegramHtmlAttr(titleUrl)}">${escapeTelegramHtml(title)}</a></b>`
+        : `**[${title.replace(/[!-/:-@[-`{-~]/g, "\\$&")}](<${titleUrl.replace(/[<>]/g, encodeURIComponent)}>)**`
       : undefined;
   const fallbackPresentation = linkedTitle
     ? { ...untitled, blocks: fallbackBlocks }

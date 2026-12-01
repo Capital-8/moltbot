@@ -46,9 +46,18 @@ export function ChatAppNotifications() {
         <SettingsToggleRow
           disabled={disabled()}
           title={`${props.account.channelLabel} · ${props.account.senderId}`}
-          description={t("configView.notifications.chatAppsAccountHint", {
-            account: props.account.accountId,
-          })}
+          description={[
+            t("configView.notifications.chatAppsAccountHint", {
+              account: props.account.accountId,
+            }),
+            props.account.unreachable
+              ? t("configView.notifications.chatAppsUnreachable", {
+                  reason: props.account.unreachable,
+                })
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           checked={settings().enabled === true}
           onChange={(enabled) => void state.update(props.account, { enabled })}
         />

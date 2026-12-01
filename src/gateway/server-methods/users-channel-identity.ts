@@ -16,6 +16,7 @@ import {
   changeCanonicalUserChannelIdentity,
   listCanonicalUserChannelIdentities,
 } from "../../state/user-channel-identity-operations.js";
+import { readChannelNotificationUnreachableReason } from "../channel-notification-reachability.js";
 import { createProviderBrowserAuthSession } from "../provider-browser-auth.js";
 import { preparePersonalProfileAction } from "./personal-profile-authorization.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -64,19 +65,29 @@ export const usersChannelIdentityHandlers: GatewayRequestHandlers = {
               .map((link) => link.identity.accountId),
           ]);
           const accounts = await Promise.all(
-            [...ids].map(async (accountId) => ({
-              accountId,
-              available: Boolean(
-                await plugin?.identityLink?.prepare(context.getRuntimeConfig(), accountId),
-              ),
-              senderIds: links
-                .filter(
-                  (link) =>
-                    link.identity.channelId === params.channelId &&
-                    link.identity.accountId === accountId,
-                )
-                .map((link) => link.identity.senderId),
-            })),
+            [...ids].map(async (accountId) => {
+              const unreachable = links.flatMap(({ identity }) => {
+                const reason =
+                  identity.channelId === params.channelId && identity.accountId === accountId
+                    ? readChannelNotificationUnreachableReason(context.getRuntimeConfig(), identity)
+                    : undefined;
+                return reason ? [{ senderId: identity.senderId, reason }] : [];
+              });
+              return {
+                accountId,
+                available: Boolean(
+                  await plugin?.identityLink?.prepare(context.getRuntimeConfig(), accountId),
+                ),
+                senderIds: links
+                  .filter(
+                    (link) =>
+                      link.identity.channelId === params.channelId &&
+                      link.identity.accountId === accountId,
+                  )
+                  .map((link) => link.identity.senderId),
+                unreachable: unreachable.length > 0 ? unreachable : undefined,
+              };
+            }),
           );
           action.assertCurrent();
           options.respond(true, { status: "ready", accounts } satisfies UsersChannelIdentityResult);
