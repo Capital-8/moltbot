@@ -16,6 +16,7 @@ import { readUpdateCompatibilityInventory } from "../../scripts/lib/update-compa
 import { vitestWorkerBuildEntries } from "../../scripts/lib/vitest-worker-build-entries.mts";
 import { vitestWorkerDeclarationEntries } from "../../scripts/lib/vitest-worker-declarations.mts";
 import {
+  runtimeProcessDeployManifest,
   runtimeProcessScriptEntrypoints,
   runtimeProcessToolingEntrypoints,
 } from "../../src/infra/runtime-process-manifest.ts";
@@ -126,6 +127,13 @@ describe("check-deadcode-exports", () => {
     expect(allExportsKnipConfig.workspaces["extensions/qa-lab"]?.entry).toContain(
       "src/gateway-child-artifacts-runtime.test-support.ts!",
     );
+  });
+
+  it("models every deployed worker as an executable root", () => {
+    for (const { source } of Object.values(runtimeProcessDeployManifest)) {
+      expect(knipConfig.workspaces["."].entry).toContain(`${source}!`);
+      expect(fullRootWorkspace.entry).toContain(`${source}!`);
+    }
   });
 
   it("derives generated script and tooling roots from the runtime manifest", () => {

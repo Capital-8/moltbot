@@ -15,6 +15,7 @@ import {
 import { ModuleGraph } from "../scripts/lib/update-compat-module-graph.mts";
 import { buildPackageDistEntriesFromExports } from "../scripts/lib/workspace-package-entries.mts";
 import {
+  runtimeProcessDeployManifest,
   runtimeProcessScriptEntrypoints,
   runtimeProcessToolingEntrypoints,
 } from "../src/infra/runtime-process-manifest.ts";
@@ -786,6 +787,8 @@ const rootEntries = [
     ...Object.values(runtimeProcessBuildEntries),
     ...createManagedHandoffBuildConfigs().flatMap(({ entry }) => Object.values(entry)),
   ].map((source) => `${path.relative(".", source).replaceAll("\\", "/")}!`),
+  // Deployment builds select these worker sources directly from the manifest.
+  ...Object.values(runtimeProcessDeployManifest).map(({ source }) => `${source}!`),
   // The runtime manifest also declares generated script sources/outputs and source-only tooling.
   ...collectRuntimeProcessManifestEntries(
     runtimeProcessScriptEntrypoints,
