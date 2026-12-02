@@ -382,6 +382,8 @@ public struct OpenClawChatSendTarget: Hashable, Sendable {
     public let expectedSessionRoutingContract: String?
     public let expectedSessionSettings: OpenClawChatSessionSettingsExpectation?
     public let queueMode: OpenClawChatQueueMode?
+    /// People the message names, picked in the composer; only a live send carries them.
+    public internal(set) var mentions: [OpenClawChatHumanMention] = []
 
     public init(
         agentID: String?,

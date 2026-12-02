@@ -17,6 +17,10 @@ final class ChatSessionPresence {
     var viewerProfileID: String?
     @ObservationIgnored var task: Task<Void, Never>?
     @ObservationIgnored let owner = UUID()
+    /// People matching the composer's "@" query, and who has been picked for this message.
+    var mentionCandidates: [OpenClawChatMentionCandidate] = []
+    @ObservationIgnored var mentionTask: Task<Void, Never>?
+    @ObservationIgnored var mentionPicks: [ChatMentionPick] = []
     /// Nil until the first declaration; then the chat last declared, nil once it stopped.
     @ObservationIgnored var declared: OpenClawChatSessionTarget??
 

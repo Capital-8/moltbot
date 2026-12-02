@@ -12,6 +12,7 @@ extension LocalFixtureChatStore {
         [
             "system-presence": { _ in Data(Self.sharedChatRoster.utf8) },
             "sessions.viewers.set": { _ in Data(#"{"sessionKeys":["agent:main:main"]}"#.utf8) },
+            "users.mentionable": Self.mentionable,
         ]
     }
 
@@ -33,6 +34,20 @@ extension LocalFixtureChatStore {
                 + #"{"id":"\#(profile)","identity":{"type":"profile","id":"\#(profile)"},"name":"\#(name)"}}"#
         }
         return "[" + rows.joined(separator: ",") + "]"
+    }
+
+    /// josh, obviyus and Mariana, filtered by the typed name.
+    private static func mentionable(_ request: OpenClawChatGatewayRequest) throws -> Data {
+        let query = (request.params["query"]?.value as? String ?? "").lowercased()
+        let people = [
+            ("mock-user-josh", "josh"),
+            ("mock-user-obviyus", "obviyus"),
+            ("mock-user-mariana", "Mariana Albuquerque Fontes"),
+        ]
+        let users = people.filter { query.isEmpty || $0.1.lowercased().hasPrefix(query) }.map {
+            #"{"profileId":"\#($0.0)","displayName":"\#($0.1)","online":true}"#
+        }
+        return Data(#"{"users":[\#(users.joined(separator: ","))],"truncated":false}"#.utf8)
     }
 
     func collaborationResponse(_ request: OpenClawChatGatewayRequest) throws -> Data {
