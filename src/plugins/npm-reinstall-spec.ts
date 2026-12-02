@@ -16,21 +16,22 @@ export async function resolveNpmReinstallSpec(
   projectDependency?: unknown,
 ): Promise<string | undefined> {
   const resolved = parseRegistryNpmSpec(record.resolvedSpec ?? "");
-  if (resolved?.name === packageName && resolved.selectorKind === "exact-version") {
+  const saved = parseRegistryNpmSpec(record.spec ?? "");
+  const names = [record.resolvedName, resolved?.name, saved?.name].filter(Boolean);
+  if (!names.length || names.some((name) => name !== packageName) || (record.spec && !saved)) {
+    return undefined;
+  }
+  if (resolved?.selectorKind === "exact-version") {
     return resolved.raw;
   }
-  const saved = parseRegistryNpmSpec(record.spec ?? "");
-  const recordedName = record.resolvedName || resolved?.name || saved?.name;
-  if (recordedName === packageName) {
-    const version = [record.resolvedVersion, record.version].find(
-      (v) => v && isExactSemverVersion(v),
-    );
-    if (version) {
-      return parseRegistryNpmSpec(`${packageName}@${version.trim()}`)?.raw;
-    }
-    if (saved?.name === packageName && saved.selectorKind === "exact-version") {
-      return saved.raw;
-    }
+  const version = [record.resolvedVersion, record.version].find(
+    (v) => v && isExactSemverVersion(v),
+  );
+  if (version) {
+    return parseRegistryNpmSpec(`${packageName}@${version.trim()}`)?.raw;
+  }
+  if (saved?.selectorKind === "exact-version") {
+    return saved.raw;
   }
   const dependency =
     projectDependency ??

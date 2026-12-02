@@ -1,5 +1,6 @@
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as notes from "../../../packages/terminal-core/src/note.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   DEFERRED_UPDATE_MODEL_RETIREMENT_WARNING,
@@ -256,28 +257,36 @@ describe("doctor repair sequencing", () => {
   it("repairs managed npm plugin drift before missing plugin install repair", async () => {
     const config: OpenClawConfig = { plugins: { entries: { "google-meet": { enabled: true } } } };
     const events: string[] = [];
+    const commands = vi.spyOn(notes, "noteCommandBlock").mockImplementation(() => {});
+    onTestFinished(() => commands.mockRestore());
     const refreshedSnapshot = createPluginMetadataSnapshotFixture();
     mocks.loadPluginMetadataSnapshot.mockReturnValueOnce(refreshedSnapshot);
     mocks.maybeRepairStaleManagedNpmBundledPlugins.mockImplementation(() => {
       events.push("bundled-shadow-cleanup");
       return { installRecords: {}, removedPluginIds: ["google-meet"] };
     });
-    mocks.maybeRepairPluginOpenClawHostLinks.mockImplementation(async () => {
-      events.push("openclaw-peer-links");
-      return true;
-    });
+    mocks.maybeRepairPluginOpenClawHostLinks.mockImplementation(
+      async ({ pendingReinstallCommands }: { pendingReinstallCommands: Map<string, string> }) => {
+        pendingReinstallCommands.set("google-meet", "reinstall repaired");
+        pendingReinstallCommands.set("other", "reinstall unresolved");
+        events.push("openclaw-peer-links");
+        return true;
+      },
+    );
     mocks.repairMissingConfiguredPluginInstalls.mockImplementation(async () => {
       events.push("missing-installs");
-      return { changes: [], warnings: [], records: {} };
+      return { changes: [], warnings: [], records: {}, repairedPluginIds: ["google-meet"] };
     });
 
     const result = await runRepairs(structuredClone(config));
 
+    expect(commands).toHaveBeenCalledExactlyOnceWith("reinstall unresolved");
     expect(events).toEqual(["bundled-shadow-cleanup", "openclaw-peer-links", "missing-installs"]);
     expect(mocks.maybeRepairStaleManagedNpmBundledPlugins).toHaveBeenCalledWith(
       expect.objectContaining({ config, prompter: { shouldRepair: true } }),
     );
     expect(mocks.maybeRepairPluginOpenClawHostLinks).toHaveBeenCalledWith({
+      pendingReinstallCommands: expect.any(Map),
       env: process.env,
       prompter: { shouldRepair: true },
     });
@@ -292,6 +301,8 @@ describe("doctor repair sequencing", () => {
 
   it.each(["shadow", "import"])("repairs %s auth changes in migration order", async (changed) => {
     const events: string[] = [];
+    const commands = vi.spyOn(notes, "noteCommandBlock").mockImplementation(() => {});
+    onTestFinished(() => commands.mockRestore());
     mocks.repairStaleOAuthProfileShadows.mockImplementationOnce(async () => {
       events.push("stale-oauth-shadows");
       return {
@@ -315,6 +326,7 @@ describe("doctor repair sequencing", () => {
 
     const result = await runRepairs();
 
+    expect(commands).toHaveBeenCalledExactlyOnceWith("reinstall unresolved");
     expect(events).toEqual(["stale-oauth-shadows", "sqlite-migration", "stale-auth-order"]);
     expect(result.changeNotes).toEqual([
       changed === "shadow"

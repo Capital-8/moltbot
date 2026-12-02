@@ -1,4 +1,5 @@
 import { sanitizeForLog } from "../../../packages/terminal-core/src/ansi.js";
+import { noteCommandBlock } from "../../../packages/terminal-core/src/note.js";
 import { resolveAgentWorkspaceDir, tryResolveSoleAgentId } from "../../agents/agent-scope.js";
 import {
   applyPluginAutoEnableAsync,
@@ -198,8 +199,10 @@ export async function runDoctorRepairSequence(params: {
     env,
     prompter: { shouldRepair: true },
   });
+  const pendingReinstallCommands = new Map<string, string>();
   const repairedPluginOpenClawHostLinks = await maybeRepairPluginOpenClawHostLinks({
     env,
+    pendingReinstallCommands,
     prompter: { shouldRepair: true },
   });
   // Later auth diagnostics and session repairs consume only canonical credentials.
@@ -258,6 +261,12 @@ export async function runDoctorRepairSequence(params: {
     }),
   );
   const repairedPluginIds = missingConfiguredPluginInstallRepair.repairedPluginIds ?? [];
+  for (const id of repairedPluginIds) {
+    pendingReinstallCommands.delete(id);
+  }
+  if (pendingReinstallCommands.size > 0) {
+    noteCommandBlock([...pendingReinstallCommands.values()].join("\n"));
+  }
   if (
     staleManagedNpmBundledPluginRepair ||
     repairedPluginOpenClawHostLinks ||

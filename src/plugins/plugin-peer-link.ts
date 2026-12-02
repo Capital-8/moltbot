@@ -177,20 +177,20 @@ async function warnMissingManagedNpmPackage(
   env?: NodeJS.ProcessEnv,
   projectDependency?: unknown,
 ) {
-  const record = group.records.length === 1 ? group.records[0]?.[1] : undefined;
+  const registration = group.records.length === 1 ? group.records[0] : undefined;
   const spec =
-    record &&
+    registration &&
     (await resolveNpmReinstallSpec(
-      record,
+      registration[1],
       group.packageName,
       group.projectRoot,
       projectDependency,
     ));
-  if (spec) {
-    logger.warn?.(
-      message,
-      formatCliCommand(`openclaw plugins install npm:${spec} --force --no-enable`, env),
-    );
+  if (registration && spec) {
+    logger.warn?.(message, {
+      pluginId: registration[0],
+      command: formatCliCommand(`openclaw plugins install npm:${spec} --force --no-enable`, env),
+    });
   } else {
     logger.warn?.(
       `${message} Could not verify the exact version to reinstall. Check the original npm install record.`,

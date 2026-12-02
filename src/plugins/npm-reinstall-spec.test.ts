@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
-import { resolveIncompleteNpmReinstall } from "./npm-reinstall-spec.js";
+import { resolveIncompleteNpmReinstall, resolveNpmReinstallSpec } from "./npm-reinstall-spec.js";
 import { seedInstalledPluginIndex } from "./test-helpers/installed-plugin-index.js";
 
 const temps = useAutoCleanupTempDirTracker(afterEach);
@@ -28,4 +28,15 @@ it("restores the saved selector only for the exact version of a missing managed 
   expect(await resolveIncompleteNpmReinstall("demo@1.2.4", env)).toBeUndefined();
   fs.writeFileSync(path.join(installPath, "package.json"), '{"name":"demo","version":"1.2.3"}');
   expect(await resolveIncompleteNpmReinstall("demo@1.2.3", env)).toBeUndefined();
+});
+
+it("withholds an exact project dependency when the ledger identifies a different package", async () => {
+  expect(
+    await resolveNpmReinstallSpec(
+      { source: "npm", spec: "@old/demo@latest" },
+      "@new/demo",
+      "/unused",
+      "1.2.3",
+    ),
+  ).toBeUndefined();
 });
