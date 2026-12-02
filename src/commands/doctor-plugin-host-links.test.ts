@@ -149,20 +149,23 @@ it("audits and repairs only the selected managed npm generations", async () => {
   }
 });
 
-it("warns once when a registered managed package is missing its package.json", async () => {
+it("reports a missing managed package manifest before inferring a plugin ID", async () => {
   const stateDir = tempDirs.make("openclaw-host-missing-manifest-");
-  const packageDir = path.join(stateDir, "npm", "node_modules", "email");
-  makePlugin({ stateDir, packageDir });
+  const packageDir = path.join(stateDir, "npm", "node_modules", "@openclaw", "brave-plugin");
+  makePlugin({ stateDir, packageDir, pluginId: "brave" });
   fs.unlinkSync(path.join(packageDir, "package.json"));
+  fs.unlinkSync(path.join(packageDir, "openclaw.plugin.json"));
   fs.mkdirSync(path.join(stateDir, "extensions"));
 
   await maybeRepairPluginOpenClawHostLinks({
     ...doctorParams(stateDir, true),
-    installRecords: { email: { source: "npm", installPath: packageDir } },
+    installRecords: {
+      brave: { source: "npm", installPath: packageDir, resolvedName: "@openclaw/brave-plugin" },
+    },
   });
 
   expect(note).toHaveBeenCalledExactlyOnceWith(
-    "OpenClaw host peer link warnings:\n- Skipped registered plugin email: package.json missing.",
+    "OpenClaw host peer link warnings:\n- Managed npm package @openclaw/brave-plugin is missing package.json.",
     "Plugin registry",
   );
 });

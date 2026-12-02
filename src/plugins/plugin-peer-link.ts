@@ -72,17 +72,12 @@ export function resolveOpenClawHostDependency(manifest: {
   return null;
 }
 
-async function readPackageOpenClawLinkDependencies(
+async function readHostLinkPackageManifest(
   packageDir: string,
   onPackageReadError?: (error: unknown, packageDir: string) => void,
-): Promise<Record<string, string> | null | undefined> {
+) {
   try {
-    const manifest = await readSafePackageManifest(packageDir);
-    if (!manifest) {
-      return null;
-    }
-    const dependency = resolveOpenClawHostDependency(manifest);
-    return dependency ? { openclaw: dependency.spec } : undefined;
+    return await readSafePackageManifest(packageDir);
   } catch (error) {
     if (!onPackageReadError) {
       throw error;
@@ -90,6 +85,15 @@ async function readPackageOpenClawLinkDependencies(
     onPackageReadError(error, packageDir);
     return undefined;
   }
+}
+
+async function readPackageOpenClawLinkDependencies(
+  packageDir: string,
+  onPackageReadError?: (error: unknown, packageDir: string) => void,
+): Promise<Record<string, string> | undefined> {
+  const manifest = await readHostLinkPackageManifest(packageDir, onPackageReadError);
+  const dependency = manifest && resolveOpenClawHostDependency(manifest);
+  return dependency ? { openclaw: dependency.spec } : undefined;
 }
 
 async function listManagedNpmRootPackageDirs(npmRoot: string): Promise<string[]> {
@@ -106,19 +110,30 @@ function managedPackageNameFromDir(params: { npmRoot: string; packageDir: string
     .join("/");
 }
 
-function managedPackageMatchesPluginId(
-  packageDir: string,
-  npmPluginId: string,
-  expectedPluginId: string,
+function groupNpmInstallRecordsByPath(
+  installRecords: Record<string, PluginInstallRecord>,
+  env?: NodeJS.ProcessEnv,
 ) {
-  const manifest = loadPluginManifest(packageDir);
-  const manifestPluginId = manifest.ok ? manifest.manifest.id : undefined;
-  return matchesExpectedPluginId({
-    expectedPluginId,
-    pluginId: manifestPluginId ?? npmPluginId,
-    manifestPluginId,
-    npmPluginId,
-  });
+  const recordsByPath = new Map<string, [string, PluginInstallRecord][]>();
+  for (const entry of Object.entries(installRecords)) {
+    const record = entry[1];
+    if (record.source !== "npm" || !record.installPath?.trim()) {
+      continue;
+    }
+    let packageDir: string;
+    try {
+      packageDir = resolveUserPath(record.installPath, env);
+    } catch {
+      continue;
+    }
+    const existing = recordsByPath.get(packageDir);
+    if (existing) {
+      existing.push(entry);
+    } else {
+      recordsByPath.set(packageDir, [entry]);
+    }
+  }
+  return recordsByPath;
 }
 
 function resolveOpenClawHostRoot(): string | null {
@@ -297,7 +312,6 @@ export async function reconcileRegisteredOpenClawHostLinks(
   params: InstalledPluginIndexStoreOptions & {
     installRecords: Record<string, PluginInstallRecord>;
     extensionsDir: string;
-    managedPackageDiagnostics?: ReadonlyMap<string, string | null>;
     mode: "audit" | "repair";
     logger?: PluginPeerLinkLogger;
     onPackageReadError?: (error: unknown, packageDir: string) => void;
@@ -354,81 +368,52 @@ export async function reconcileRegisteredOpenClawHostLinks(
       repaired += Number(result === "linked");
       continue;
     }
-    if (record.source !== "npm" && record.source !== "clawhub" && record.source !== "archive") {
+    if (
+      !extensionsRootRealPath ||
+      (record.source !== "npm" && record.source !== "clawhub" && record.source !== "archive") ||
+      !record.installPath?.trim()
+    ) {
       continue;
     }
-    if (!record.installPath?.trim() || (!extensionsRootRealPath && record.source !== "npm")) {
-      continue;
-    }
+
     let packageDir: string;
     let expectedPackageDir: string;
     try {
       packageDir = path.resolve(resolveUserPath(record.installPath, params.env));
       expectedPackageDir = path.resolve(resolvePluginInstallDir(pluginId, extensionsRoot));
     } catch {
-      if (extensionsRootRealPath) {
-        params.logger?.warn?.(
-          `Skipped registered plugin ${pluginId}: invalid install path or plugin ID.`,
-        );
-      }
+      params.logger?.warn?.(
+        `Skipped registered plugin ${pluginId}: invalid install path or plugin ID.`,
+      );
       continue;
     }
 
     const packageRealPath = await safeRealpath(packageDir);
+    const expectedPackageRealPath = path.join(
+      extensionsRootRealPath,
+      path.relative(extensionsRoot, expectedPackageDir),
+    );
+    // Ledger paths cannot alias an outside directory or another developer-owned plugin in this root.
     if (!packageRealPath) {
       continue;
     }
-    const insideExtensions =
-      extensionsRootRealPath && isPathInside(extensionsRootRealPath, packageRealPath);
-    const expectedPackageRealPath =
-      extensionsRootRealPath &&
-      path.join(extensionsRootRealPath, path.relative(extensionsRoot, expectedPackageDir));
-
-    // An exact registered path can still own repair through a symlinked extensions root.
+    const insideExtensions = isPathInside(extensionsRootRealPath, packageRealPath);
     if (!insideExtensions || packageRealPath !== expectedPackageRealPath) {
       if (!params.logger?.warn) {
         continue;
       }
-      const managed =
-        record.source === "npm" && resolveManagedPluginNpmPackage(npmRoot, packageDir);
-      let skipReason: string | null | undefined;
-      if (!managed) {
-        if (!extensionsRootRealPath) {
-          continue;
-        }
-        skipReason = insideExtensions
-          ? "resolves to another plugin"
-          : "outside the extensions root";
-      } else if (!(await safeStat(packageDir))?.isDirectory()) {
-        skipReason = "install path is not a directory";
-      } else if (
-        (record.resolvedName && record.resolvedName !== managed.packageName) ||
-        !managedPackageMatchesPluginId(packageDir, managed.packageName, pluginId)
+      // The managed pass owns npm package diagnostics. Registered-only updates may replace this payload.
+      if (
+        record.source === "npm" &&
+        resolveManagedPluginNpmPackage(npmRoot, packageDir) &&
+        (await safeStat(packageDir))?.isDirectory()
       ) {
-        skipReason = "resolves to another plugin";
-      } else {
-        skipReason = params.managedPackageDiagnostics?.get(packageDir);
-        if (skipReason === undefined) {
-          // Update can run registered repair alone. Inspect the package the managed pass did not see.
-          try {
-            const dependencies = await readPackageOpenClawLinkDependencies(packageDir);
-            if (dependencies === null) {
-              skipReason = "package.json missing";
-            } else if (dependencies) {
-              skipReason = (await auditOpenClawPeerDependencyLink({ packageDir }))?.reason;
-            }
-          } catch (error) {
-            if (params.onPackageReadError) {
-              params.onPackageReadError(error, packageDir);
-              continue;
-            }
-            skipReason = "could not inspect the managed npm host link";
-          }
-        }
+        continue;
       }
-      if (skipReason) {
-        params.logger.warn(`Skipped registered plugin ${pluginId}: ${skipReason}.`);
-      }
+      const reason = insideExtensions
+        ? "resolves to another plugin"
+        : "outside the extensions root";
+      params.logger.warn(`Skipped registered plugin ${pluginId}: ${reason}.`);
       continue;
     }
 
@@ -480,9 +465,10 @@ export async function repairInstalledOpenClawHostLinks(
   },
 ): Promise<{ managedRepaired: number; registeredRepaired: number }> {
   const onPackageReadError = params.onPackageReadError;
-  const managedPackageDiagnostics = params.logger.warn
-    ? new Map<string, string | null>()
-    : undefined;
+  const recordsByPath =
+    params.managedNpmRoots.length > 0 && params.logger.warn
+      ? groupNpmInstallRecordsByPath(params.installRecords, params.env)
+      : undefined;
   const results = await Promise.allSettled(
     params.managedNpmRoots.map((npmRoot) =>
       relinkManagedNpmRoot(
@@ -493,7 +479,7 @@ export async function repairInstalledOpenClawHostLinks(
             ? (error, packageDir) => onPackageReadError(error, packageDir, "managed npm")
             : undefined,
         },
-        managedPackageDiagnostics,
+        recordsByPath,
       ),
     ),
   );
@@ -506,7 +492,6 @@ export async function repairInstalledOpenClawHostLinks(
   }
   const registered = await reconcileRegisteredOpenClawHostLinks({
     ...params,
-    managedPackageDiagnostics,
     mode: "repair",
     onPackageReadError: onPackageReadError
       ? (error, packageDir) => onPackageReadError(error, packageDir, "registered")
@@ -529,24 +514,48 @@ export async function relinkOpenClawPeerDependenciesInManagedNpmRoot(
 
 async function relinkManagedNpmRoot(
   params: Parameters<typeof relinkOpenClawPeerDependenciesInManagedNpmRoot>[0],
-  managedPackageDiagnostics?: Map<string, string | null>,
+  recordsByPath?: ReturnType<typeof groupNpmInstallRecordsByPath>,
 ): Promise<RelinkManagedNpmRootResult> {
   let repaired = 0;
   for (const packageDir of await listManagedNpmRootPackageDirs(params.npmRoot)) {
-    const openClawLinkDependencies = await readPackageOpenClawLinkDependencies(
-      packageDir,
-      params.onPackageReadError,
-    );
-    managedPackageDiagnostics?.set(
-      path.resolve(packageDir),
-      openClawLinkDependencies === null ? "package.json missing" : null,
-    );
-    if (!openClawLinkDependencies) {
+    const manifest = await readHostLinkPackageManifest(packageDir, params.onPackageReadError);
+    const records = recordsByPath?.get(path.resolve(packageDir));
+    if (!manifest) {
+      if (manifest === null && records) {
+        const name = managedPackageNameFromDir({ npmRoot: params.npmRoot, packageDir });
+        params.logger.warn?.(`Managed npm package ${name} is missing package.json.`);
+      }
+      continue;
+    }
+    if (records) {
+      const packageName = typeof manifest.name === "string" ? manifest.name.trim() : "";
+      const pluginManifest = loadPluginManifest(packageDir);
+      const manifestPluginId = pluginManifest.ok ? pluginManifest.manifest.id : undefined;
+      const installedId = manifestPluginId ?? packageName;
+      for (const [pluginId, record] of records) {
+        if (
+          (packageName && record.resolvedName && record.resolvedName !== packageName) ||
+          (installedId &&
+            !matchesExpectedPluginId({
+              expectedPluginId: pluginId,
+              pluginId: installedId,
+              manifestPluginId,
+              npmPluginId: packageName,
+            }))
+        ) {
+          params.logger.warn?.(
+            `Skipped registered plugin ${pluginId}: resolves to another plugin.`,
+          );
+        }
+      }
+    }
+    const dependency = resolveOpenClawHostDependency(manifest);
+    if (!dependency) {
       continue;
     }
     const result = await linkOpenClawPeerDependencies({
       installedDir: packageDir,
-      peerDependencies: openClawLinkDependencies,
+      peerDependencies: { openclaw: dependency.spec },
       logger: params.logger,
       beforePersistentApply: params.beforePersistentApply,
       beforePersistentEffect: params.beforePersistentEffect,

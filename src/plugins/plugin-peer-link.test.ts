@@ -661,7 +661,7 @@ describe("plugin peer links", () => {
       const registered = { ...registeredRepair(packageDir), stateDir: root, extensionsDir };
       const warn = vi.fn();
       await reconcileRegisteredOpenClawHostLinks({ ...registered, logger: { warn } });
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${linkPath} points to`));
+      expect(warn).not.toHaveBeenCalled();
 
       fs.symlinkSync(path.dirname(packageDir), extensionsDir, "dir");
       writeJson(path.join(packageDir, "package.json"), {
