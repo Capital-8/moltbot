@@ -881,7 +881,7 @@ export async function waiveReceiptRecovery(options, client, pause = sleep) {
       requireLocalEvaluator(workflowSha, client);
     }
     try {
-      const result = await dispatchReceiptRecovery(
+      const result = await dispatchRecovery(
         { ...options, requestFile, workflowSha, policyAdmissionRun },
         client,
         discovered,
@@ -900,7 +900,11 @@ export async function waiveReceiptRecovery(options, client, pause = sleep) {
   );
 }
 
-export async function dispatchReceiptRecovery(options, client, discovered = undefined) {
+export function dispatchReceiptRecovery(options, client) {
+  return dispatchRecovery(options, client, undefined);
+}
+
+async function dispatchRecovery(options, client, discovered) {
   if (options.reconcileRequest) {
     return reconcileReceiptRecovery(options.reconcileRequest, client);
   }
