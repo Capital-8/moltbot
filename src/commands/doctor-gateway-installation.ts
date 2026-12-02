@@ -95,9 +95,9 @@ export async function installDoctorGatewayService(
         });
       };
       if (params.repair.kind !== "installation" && params.repair.root) {
-        const { reconcileGatewayServiceDefinition } =
+        const { reconcileDoctorGatewayServiceDefinition } =
           await import("../daemon/service-reconciliation.js");
-        await reconcileGatewayServiceDefinition({
+        await reconcileDoctorGatewayServiceDefinition({
           env: params.args.env,
           root: params.repair.root,
           command: params.command,

@@ -13,7 +13,12 @@ import { buildLaunchAgentPlist } from "./launchd-plist.js";
 import { decodeLaunchAgentPlistFixture } from "./launchd-plist.test-support.js";
 import { resolveGatewaySupervisorLogPaths } from "./restart-logs.js";
 import { installScheduledTask } from "./schtasks-install.js";
-import { buildHiddenLauncherScript, buildTaskScript } from "./schtasks-layout.js";
+import {
+  buildHiddenLauncherScript,
+  buildStartupLauncherScript,
+  buildTaskScript,
+  resolveStartupEntryPath,
+} from "./schtasks-layout.js";
 import { buildScheduledTaskXml } from "./schtasks-xml.js";
 import { restoreGatewayServiceDefinitionBackup } from "./service-definition-backup.js";
 import { fixture, native, readRetainedReceipt } from "./service-definition-backup.test-support.js";
@@ -117,6 +122,49 @@ it.each(["linux", "darwin", "win32"] as const)(
     }
   },
 );
+
+it("passes a verified Startup runtime repair to the installer and preserves launcher edits", async () => {
+  const f = await fixture("win32");
+  const entry = resolveStartupEntryPath(f.env, "cmd");
+  const command = { ...f.command, startupEntryPaths: [entry] };
+  const expected = {
+    ...f.command,
+    programArguments: ["/new/node.exe", ...f.command.programArguments.slice(1)],
+  };
+  await fs.writeFile(f.sourcePath, buildTaskScript(f.command));
+  await fs.mkdir(path.dirname(entry), { recursive: true });
+  await fs.writeFile(entry, buildStartupLauncherScript({ scriptPath: f.sourcePath }));
+  native.task.mockResolvedValue({
+    code: 1,
+    stdout: "",
+    stderr: "The system cannot find the file specified.",
+  });
+  const install = vi.fn(async () => {});
+  const service = createMockGatewayService({ readCommand: async () => command, install });
+  const error = vi.fn();
+  const repair = () =>
+    installDoctorGatewayService({
+      service,
+      command,
+      repair: { kind: "config", root: "/old" },
+      args: { ...expected, env: f.env, stdout: new PassThrough() },
+      runtime: { log: vi.fn(), error, exit: vi.fn() },
+    });
+  await repair();
+  expect(error).not.toHaveBeenCalled();
+  expect(install).toHaveBeenCalledWith(
+    expect.objectContaining({
+      programArguments: expected.programArguments,
+      definitionTransaction: undefined,
+    }),
+  );
+
+  await fs.appendFile(entry, "echo Local startup note\r\n");
+  install.mockClear();
+  await repair();
+  expect(install).not.toHaveBeenCalled();
+  expect(error).toHaveBeenCalledWith(expect.stringContaining("StartupLauncher"));
+});
 
 it.each(["migrated", "registration-rejected"])(
   "recovers legacy task repair: %s",

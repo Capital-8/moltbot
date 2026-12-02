@@ -291,7 +291,9 @@ PID. Doctor checks that the process runs under the current account, matches
 the registered executable and arguments, and started before the lock was written.
 If the process exits and leaves a fresh lock file, Doctor waits for the remaining
 heartbeat window within its stop budget, then checks the lock, service and port
-again before repairing state.
+again before repairing state. When a Startup launcher has custom commands that
+Doctor cannot inspect, it preserves the launcher and directs you to
+`openclaw gateway status --deep`.
 
 Legacy post-core convergence retains service maintenance custody while its fresh
 Doctor processes run, then restores the Gateway before publishing completion.
