@@ -38,11 +38,14 @@ import {
 import {
   DEFAULT_PLUGIN_ENTRY_CANDIDATES,
   getPackageManifestMetadata,
+  loadPluginManifest,
   normalizeManifestChannelCommandDefaults,
   type OpenClawPackageManifest,
   type PluginPackageChannel,
   type PluginPackageChannelCliOption,
 } from "./manifest.js";
+import { recordPackEntryAlias } from "./pack-entry-alias.js";
+import { resolvePluginPackageEntries } from "./package-entry-resolution.js";
 import {
   parsePluginCacheJson,
   pluginCacheExistsSync,
@@ -55,6 +58,7 @@ import { normalizePluginDependencySpecs } from "./status-dependencies-core.js";
 import type { PluginDependencySpecMap } from "./status-dependencies.types.js";
 
 type InstalledPackageMetadata = {
+  legacyRuntimeId?: string;
   packageDescription?: string;
   packageManifest?: OpenClawPackageManifest;
   packageDependencies?: PluginDependencySpecMap;
@@ -397,72 +401,109 @@ function normalizePreparedManifestRecord(record: PluginManifestRecord): PluginMa
   };
 }
 
-function resolveInstalledPackageMetadata(
-  record: InstalledPluginIndexRecord,
-  env: NodeJS.ProcessEnv,
-): InstalledPackageMetadata {
-  const recordPackageChannel = normalizePersistedPackageChannel(record.packageChannel);
-  const fallbackPackageManifest = recordPackageChannel
-    ? { channel: recordPackageChannel }
-    : undefined;
-  // Discovery normalizes absent package metadata to empty dependency maps.
-  const fallback = {
-    packageDependencies: {},
-    packageOptionalDependencies: {},
-    ...(fallbackPackageManifest ? { packageManifest: fallbackPackageManifest } : {}),
-  };
-  if (!record.packageJson?.path) {
-    return fallback;
-  }
-  const rootDir = resolveInstalledPluginRootDir(record);
-  const file = readPluginCacheFile({
-    rootDir,
-    relativePath: record.packageJson.path,
-    rejectHardlinks: shouldRejectHardlinkedPluginFiles({ origin: record.origin, rootDir, env }),
-  });
-  const parsed = file.ok ? parsePluginCacheJson(file) : undefined;
-  if (!parsed?.ok || !isRecord(parsed.value)) {
-    return fallback;
-  }
-  const packageJson = parsed.value;
-  const packageDescription = normalizeOptionalString(packageJson.description);
-  const packageManifest = getPackageManifestMetadata(packageJson);
-  const dependencies = normalizePluginDependencySpecs({
-    dependencies: packageJson.dependencies,
-    optionalDependencies: packageJson.optionalDependencies,
-  });
-  if (!packageManifest) {
+function prepareInstalledPackageMetadata(env: NodeJS.ProcessEnv) {
+  const packages = new Map<string, ReturnType<typeof resolvePluginPackageEntries>>();
+  return (record: InstalledPluginIndexRecord): InstalledPackageMetadata => {
+    const recordPackageChannel = normalizePersistedPackageChannel(record.packageChannel);
+    const fallbackPackageManifest = recordPackageChannel
+      ? { channel: recordPackageChannel }
+      : undefined;
+    // Discovery normalizes absent package metadata to empty dependency maps.
+    const fallback = {
+      packageDependencies: {},
+      packageOptionalDependencies: {},
+      ...(fallbackPackageManifest ? { packageManifest: fallbackPackageManifest } : {}),
+    };
+    if (!record.packageJson?.path) {
+      return fallback;
+    }
+    const rootDir = resolveInstalledPluginRootDir(record);
+    const rejectHardlinks = shouldRejectHardlinkedPluginFiles({
+      origin: record.origin,
+      rootDir,
+      env,
+    });
+    const file = readPluginCacheFile({
+      rootDir,
+      relativePath: record.packageJson.path,
+      rejectHardlinks,
+    });
+    if (!file.ok) {
+      return fallback;
+    }
+    const parsed = parsePluginCacheJson(file);
+    if (!parsed.ok || !isRecord(parsed.value)) {
+      return fallback;
+    }
+    const packageJson = parsed.value;
+    const packageDescription = normalizeOptionalString(packageJson.description);
+    const packageManifest = getPackageManifestMetadata(packageJson);
+    const dependencies = normalizePluginDependencySpecs({
+      dependencies: packageJson.dependencies,
+      optionalDependencies: packageJson.optionalDependencies,
+    });
+    if (!packageManifest) {
+      return {
+        ...fallback,
+        packageDescription,
+        packageDependencies: dependencies.dependencies,
+        packageOptionalDependencies: dependencies.optionalDependencies,
+      };
+    }
+    const packageChannel = normalizePersistedPackageChannel(packageManifest.channel);
+    const channel =
+      recordPackageChannel || packageChannel
+        ? { ...recordPackageChannel, ...packageChannel }
+        : undefined;
+    const { channel: _ignoredChannel, ...packageManifestWithoutChannel } = packageManifest;
+    let legacyRuntimeId: string | undefined;
+    // Resolve the whole checked package, even when this index projects a single enabled entry.
+    if (
+      record.source &&
+      file.hash === record.packageJson.hash &&
+      Array.isArray(packageManifest.runtimeExtensions) &&
+      packageManifest.runtimeExtensions.length > 1 &&
+      path.basename(record.pluginId) !== path.parse(record.source).name
+    ) {
+      const packageDir = path.resolve(rootDir, path.dirname(record.packageJson.path));
+      const key = JSON.stringify([packageDir, rootDir, file.hash, record.origin]);
+      let entries = packages.get(key);
+      if (!entries) {
+        const manifest = loadPluginManifest(rootDir, rejectHardlinks);
+        entries = resolvePluginPackageEntries({
+          packageDir,
+          manifest: packageJson,
+          manifestId: manifest.ok ? manifest.manifest.id : undefined,
+          origin: record.origin,
+          sourceLabel: rootDir,
+          diagnostics: [],
+          rejectHardlinks,
+        });
+        packages.set(key, entries);
+      }
+      legacyRuntimeId = entries.find(
+        (entry) => entry.idHint === record.pluginId && entry.source === record.source,
+      )?.legacyRuntimeId;
+    }
     return {
-      ...fallback,
+      legacyRuntimeId,
       packageDescription,
+      packageManifest: {
+        ...packageManifestWithoutChannel,
+        ...(channel ? { channel } : {}),
+      },
       packageDependencies: dependencies.dependencies,
       packageOptionalDependencies: dependencies.optionalDependencies,
     };
-  }
-  const packageChannel = normalizePersistedPackageChannel(packageManifest.channel);
-  const channel =
-    recordPackageChannel || packageChannel
-      ? { ...recordPackageChannel, ...packageChannel }
-      : undefined;
-  const { channel: _ignoredChannel, ...packageManifestWithoutChannel } = packageManifest;
-  return {
-    packageDescription,
-    packageManifest: {
-      ...packageManifestWithoutChannel,
-      ...(channel ? { channel } : {}),
-    },
-    packageDependencies: dependencies.dependencies,
-    packageOptionalDependencies: dependencies.optionalDependencies,
   };
 }
 
 function toPluginCandidate(
   record: InstalledPluginIndexRecord,
-  env: NodeJS.ProcessEnv,
+  { legacyRuntimeId, ...packageMetadata }: InstalledPackageMetadata,
 ): PluginCandidate {
   const rootDir = resolveInstalledPluginRootDir(record);
-  const packageMetadata = resolveInstalledPackageMetadata(record, env);
-  return recordPluginCandidateInstallOwner(
+  const candidate = recordPluginCandidateInstallOwner(
     omitUndefinedFields({
       idHint: record.pluginId,
       effectivePluginId: record.pluginId,
@@ -474,15 +515,13 @@ function toPluginCandidate(
       bundleFormat: record.bundleFormat || undefined,
       packageName: record.packageName || undefined,
       packageVersion: record.packageVersion || undefined,
-      packageDescription: packageMetadata.packageDescription || undefined,
-      packageManifest: packageMetadata.packageManifest || undefined,
-      packageDependencies: packageMetadata.packageDependencies || undefined,
-      packageOptionalDependencies: packageMetadata.packageOptionalDependencies || undefined,
+      ...packageMetadata,
       packageDir: rootDir,
     }),
     resolveInstalledPluginIndexInstallOwner(record),
     isInstalledPluginIndexInstallOwnerAmbiguous(record),
   );
+  return recordPackEntryAlias(candidate, legacyRuntimeId);
 }
 
 /** Selects installed owners without projecting unrelated manifest fields. */
@@ -509,6 +548,7 @@ export function prepareInstalledPluginCandidateResolver(params: {
   env?: NodeJS.ProcessEnv;
 }): (plugin: InstalledPluginIndexRecord) => PluginCandidate {
   const env = params.env ?? process.env;
+  const packageMetadata = prepareInstalledPackageMetadata(env);
   // These selections belong to this process, not the persisted installation inventory.
   const sourceRoots = new Set(
     listBundledSourceOverlayDirs({ bundledRoot: resolveBundledPluginsDir(env), env }).map(
@@ -528,7 +568,7 @@ export function prepareInstalledPluginCandidateResolver(params: {
       : [],
   );
   return (plugin) => {
-    const candidate = toPluginCandidate(plugin, env);
+    const candidate = toPluginCandidate(plugin, packageMetadata(plugin));
     // Explicit managed paths carry the requested workspace during discovery;
     // restore that same provenance when hydrating the persisted inventory.
     if (
@@ -610,6 +650,7 @@ export function loadPluginManifestRegistryForInstalledIndex(params: {
         }
         return prepared;
       }
+      const installRecords = extractPluginInstallRecordsFromInstalledPluginIndex(params.index);
       const resolveCandidate = prepareInstalledPluginCandidateResolver({
         config: params.config,
         workspaceDir: params.workspaceDir,
@@ -626,7 +667,7 @@ export function loadPluginManifestRegistryForInstalledIndex(params: {
         env,
         candidates,
         diagnostics: [...diagnostics],
-        installRecords: extractPluginInstallRecordsFromInstalledPluginIndex(params.index),
+        installRecords,
         ...(params.bundledChannelConfigCollector
           ? { bundledChannelConfigCollector: params.bundledChannelConfigCollector }
           : {}),
