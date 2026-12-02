@@ -365,7 +365,7 @@ describe("retained receipt recovery operator", () => {
           head_sha: P,
           head_branch: "main",
           path: admissionWorkflow,
-          display_title: "Qualification Admission " + frozenRequest!.requestId,
+          display_title: "Qualification Admission " + String(frozenRequest?.requestId),
           conclusion: "success",
         });
         throw new Error("connection lost after admission acceptance");
