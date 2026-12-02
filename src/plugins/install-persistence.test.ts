@@ -529,6 +529,22 @@ it.each([
   expect(enablePlugin).not.toHaveBeenCalled();
 });
 
+it("migrates the deny entry and the saved selector for a verified legacy npm recovery", async () => {
+  const id = "@scope/legacy";
+  const record = npmInstall(id + "@latest", "/tmp/scope-legacy");
+  setInstalledPluginIndexInstallRecords({ legacy: record });
+  const next = await persistNpm(id, {
+    config: { plugins: { deny: ["legacy"], entries: { legacy: { enabled: false } } } },
+    install: record,
+    replacedPluginId: "legacy",
+    enable: false,
+  });
+  expect(next.plugins).toMatchObject({ deny: [id], entries: { [id]: { enabled: false } } });
+  const saved = writeIndex.mock.calls.at(-1)?.[0];
+  expect(saved).toHaveProperty([id, "spec"], id + "@latest");
+  expect(saved).not.toHaveProperty("legacy");
+});
+
 it("does not add disabled installs to restrictive allowlists", async () => {
   const baseConfig: OpenClawConfig = {
     plugins: { allow: ["memory-core"], deny: ["memory-lancedb"] },

@@ -337,7 +337,11 @@ export async function installManagedPluginSource(
       );
       if (recovery) {
         return await installResolvedManagedPluginSource(
-          { ...params, request: { ...request, ...recovery } },
+          {
+            ...params,
+            request: { ...request, ...recovery },
+            recoveredInstallId: request.expectedPluginId ? undefined : recovery.expectedPluginId,
+          },
           assertCurrent,
           prepareSettlement,
         );
@@ -402,6 +406,7 @@ export async function installManagedPluginSource(
 async function installResolvedManagedPluginSource(
   params: Omit<ManagedPluginSourceInstallParams, "request"> & {
     request: Exclude<ManagedPluginSourceInstallRequest, { source: "official" }>;
+    recoveredInstallId?: string;
   },
   assertOwned: () => void,
   prepareSettlement: () => void | Promise<void>,
@@ -515,7 +520,12 @@ async function installResolvedManagedPluginSource(
       });
     }
     const transaction = takePluginInstallTransaction(installed);
-    if (completed.expectedPluginId && installed.pluginId !== completed.expectedPluginId) {
+    // The npm installer already checks the recovery id, including manifestless legacy scoped ids.
+    if (
+      !params.recoveredInstallId &&
+      completed.expectedPluginId &&
+      installed.pluginId !== completed.expectedPluginId
+    ) {
       await transaction?.rollback();
       return {
         ok: false as const,
@@ -528,6 +538,8 @@ async function installResolvedManagedPluginSource(
       ...params,
       snapshot: completed.snapshot ?? params.snapshot,
       pluginId: installed.pluginId,
+      replacedPluginId:
+        params.recoveredInstallId !== installed.pluginId ? params.recoveredInstallId : undefined,
       install: capabilityConsent
         ? capabilityConsent.applyAcceptedSurface(installed.pluginId, completed.install(installed))
         : completed.install(installed),

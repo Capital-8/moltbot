@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
-import { resolveIncompleteNpmReinstall, resolveNpmReinstallSpec } from "./npm-reinstall-spec.js";
+import {
+  resolveIncompleteNpmReinstall,
+  resolveNpmReinstallSpec,
+  uniqueNpmReinstallOwners,
+} from "./npm-reinstall-spec.js";
 import { seedInstalledPluginIndex } from "./test-helpers/installed-plugin-index.js";
 
 const temps = useAutoCleanupTempDirTracker(afterEach);
@@ -39,4 +43,14 @@ it("withholds an exact project dependency when the ledger identifies a different
       "1.2.3",
     ),
   ).toBeUndefined();
+});
+
+it("withholds package-only guidance when two install IDs could own the command", () => {
+  const record = { source: "npm" as const, spec: "demo@latest" };
+  expect(
+    uniqueNpmReinstallOwners({
+      first: { ...record, installPath: "/first/node_modules/demo" },
+      second: { ...record, installPath: "/second/node_modules/demo" },
+    }).get("demo"),
+  ).toBeNull();
 });

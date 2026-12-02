@@ -27,7 +27,7 @@ import type { InstalledPluginIndexStoreOptions } from "./installed-plugin-index-
 import { resolveManagedPluginNpmPackage } from "./installed-plugin-npm-roots.js";
 import { loadPluginManifest } from "./manifest.js";
 import { listNpmPackageDirs } from "./npm-package-dirs.js";
-import { resolveNpmReinstallSpec } from "./npm-reinstall-spec.js";
+import { resolveNpmReinstallSpec, uniqueNpmReinstallOwners } from "./npm-reinstall-spec.js";
 import { safeRealpathSync } from "./path-safety.js";
 import { createPluginCache, withPluginCache } from "./plugin-cache.js";
 import {
@@ -118,6 +118,7 @@ type ManagedNpmRegistrations = {
   packageName: string;
   projectRoot: string;
   records: [string, PluginInstallRecord][];
+  reinstallOwnerId?: string;
   inspected: boolean;
 };
 
@@ -136,6 +137,7 @@ function groupNpmInstallRecordsByPath(
   const npmDir = hostLinkNpmDir(params);
   const selected = new Set(params.managedNpmRoots.map((root) => path.resolve(root)));
   const recordsByPath = new Map<string, ManagedNpmRegistrations>();
+  const owners = uniqueNpmReinstallOwners(params.installRecords);
   for (const entry of Object.entries(params.installRecords)) {
     const record = entry[1];
     if (record.source !== "npm" || !record.installPath?.trim()) {
@@ -163,6 +165,7 @@ function groupNpmInstallRecordsByPath(
         packageName: managed.packageName,
         projectRoot: managed.projectRoot,
         records: [entry],
+        reinstallOwnerId: owners.get(managed.packageName)?.[0],
         inspected: false,
       });
     }
@@ -177,7 +180,10 @@ async function warnMissingManagedNpmPackage(
   env?: NodeJS.ProcessEnv,
   projectDependency?: unknown,
 ) {
-  const registration = group.records.length === 1 ? group.records[0] : undefined;
+  const registration =
+    group.records.length === 1 && group.records[0]?.[0] === group.reinstallOwnerId
+      ? group.records[0]
+      : undefined;
   const spec =
     registration &&
     (await resolveNpmReinstallSpec(

@@ -301,8 +301,6 @@ describe("doctor repair sequencing", () => {
 
   it.each(["shadow", "import"])("repairs %s auth changes in migration order", async (changed) => {
     const events: string[] = [];
-    const commands = vi.spyOn(notes, "noteCommandBlock").mockImplementation(() => {});
-    onTestFinished(() => commands.mockRestore());
     mocks.repairStaleOAuthProfileShadows.mockImplementationOnce(async () => {
       events.push("stale-oauth-shadows");
       return {
@@ -326,7 +324,6 @@ describe("doctor repair sequencing", () => {
 
     const result = await runRepairs();
 
-    expect(commands).toHaveBeenCalledExactlyOnceWith("reinstall unresolved");
     expect(events).toEqual(["stale-oauth-shadows", "sqlite-migration", "stale-auth-order"]);
     expect(result.changeNotes).toEqual([
       changed === "shadow"

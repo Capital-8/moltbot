@@ -8,6 +8,25 @@ import { resolveDefaultPluginNpmDir } from "./install-paths.js";
 import { resolveManagedPluginNpmPackage } from "./installed-plugin-npm-roots.js";
 import { readSafePackageManifest } from "./plugin-peer-link-target.js";
 
+/** An npm package argument can identify only one saved install owner. */
+export function uniqueNpmReinstallOwners(records: Record<string, PluginInstallRecord>) {
+  const owners = new Map<string, [string, PluginInstallRecord] | null>();
+  for (const entry of Object.entries(records)) {
+    const record = entry[1];
+    if (record.source !== "npm") {
+      continue;
+    }
+    const name =
+      parseRegistryNpmSpec(record.spec ?? "")?.name ??
+      record.resolvedName ??
+      parseRegistryNpmSpec(record.resolvedSpec ?? "")?.name;
+    if (name) {
+      owners.set(name, owners.has(name) ? null : entry);
+    }
+  }
+  return owners;
+}
+
 /** Resolve an exact artifact from the ledger or the owning managed project's dependency. */
 export async function resolveNpmReinstallSpec(
   record: PluginInstallRecord,
@@ -58,19 +77,13 @@ export async function resolveIncompleteNpmReinstall(
   const { readPersistedInstalledPluginIndexInstallRecordsAsync } =
     await import("./installed-plugin-index-records.js");
   const records = await readPersistedInstalledPluginIndexInstallRecordsAsync({ env });
-  const matches = Object.entries(records ?? {}).filter(
-    ([, record]) =>
-      record.source === "npm" && parseRegistryNpmSpec(record.spec ?? "")?.name === target.name,
-  );
-  const match = matches.length === 1 ? matches[0] : undefined;
+  const match = uniqueNpmReinstallOwners(records ?? {}).get(target.name);
   if (!match) {
     return undefined;
   }
   const [pluginId, record] = match;
   if (
     (expectedPluginId && expectedPluginId !== pluginId) ||
-    !record.spec ||
-    parseRegistryNpmSpec(record.spec)?.selectorKind === "exact-version" ||
     !record.installPath ||
     (record.resolvedName && record.resolvedName !== target.name)
   ) {
@@ -85,7 +98,7 @@ export async function resolveIncompleteNpmReinstall(
     return undefined;
   }
   if ((await resolveNpmReinstallSpec(record, target.name, managed.projectRoot)) === target.raw) {
-    return { recordSpec: record.spec, expectedPluginId: pluginId };
+    return { recordSpec: record.spec ?? target.raw, expectedPluginId: pluginId };
   }
   return undefined;
 }
