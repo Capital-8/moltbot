@@ -91,7 +91,8 @@ struct ChatActivityDock: View {
                         self.sheet = .subagents
                     case .goal: self.sheet = .goal
                     case .progress: self.sheet = .progress
-                    case let .pullRequest(id): self.sheet = .pullRequest(id)
+                    case let .pullRequest(id):
+                        self.sheet = .pullRequest(id, showsList: self.viewModel.linkedPullRequests.count > 1)
                     }
                 })
                 .chatColumn(self.column)
