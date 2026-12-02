@@ -98,7 +98,7 @@ describe("configured plugin install health findings", () => {
     npm = "@example/demo@1.2.3";
   it.each([
     ["clawhub", "clawhub:demo@latest", clawhub, clawhub, clawhub],
-    ["npm", npm, undefined, npm, `npm:${npm}`],
+    ["npm", npm, undefined, npm, undefined],
     ["clawhub", undefined, undefined, undefined, undefined],
   ] as const)(
     "preserves empty-project identity: %s %s",
@@ -125,9 +125,12 @@ describe("configured plugin install health findings", () => {
       expect(configuredPluginInstallIssueToHealthFinding(issue)).toMatchObject({
         target: "demo",
         source,
-        fixHint: command
-          ? `Run \`openclaw plugins install ${command} --force\` to reinstall the configured plugin package.`
-          : "Run `openclaw doctor --fix` to repair the configured plugin install. An exact reinstall command is unavailable because the install record has no package spec.",
+        fixHint:
+          source === "npm"
+            ? "Run `openclaw doctor --fix` to repair the configured npm plugin."
+            : command
+              ? `Run \`openclaw plugins install ${command} --force\` to reinstall the configured plugin package.`
+              : "Run `openclaw doctor --fix` to repair the configured plugin install. An exact reinstall command is unavailable because the install record has no package spec.",
       });
       expect(issues).toEqual([
         {

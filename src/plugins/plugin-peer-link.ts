@@ -9,7 +9,6 @@ import {
   readStandaloneRuntimeManifestForRoot,
 } from "../../cli-invocation.mjs";
 import { terminalText } from "../../packages/terminal-core/src/safe-text.js";
-import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolveServingGitReleasePrefix } from "../infra/git-release-paths.js";
 import { resolveUserPath } from "../infra/home-dir.js";
@@ -27,7 +26,11 @@ import type { InstalledPluginIndexStoreOptions } from "./installed-plugin-index-
 import { resolveManagedPluginNpmPackage } from "./installed-plugin-npm-roots.js";
 import { loadPluginManifest } from "./manifest.js";
 import { listNpmPackageDirs } from "./npm-package-dirs.js";
-import { resolveNpmReinstallSpec, uniqueNpmReinstallOwners } from "./npm-reinstall-spec.js";
+import {
+  formatNpmReinstallCommand,
+  resolveNpmReinstallSpec,
+  uniqueNpmReinstallOwners,
+} from "./npm-reinstall-spec.js";
 import { safeRealpathSync } from "./path-safety.js";
 import { createPluginCache, withPluginCache } from "./plugin-cache.js";
 import {
@@ -173,7 +176,7 @@ function groupNpmInstallRecordsByPath(
   return recordsByPath;
 }
 
-async function warnMissingManagedNpmPackage(
+function warnMissingManagedNpmPackage(
   message: string,
   group: ManagedNpmRegistrations,
   logger: PluginPeerLinkLogger,
@@ -186,16 +189,16 @@ async function warnMissingManagedNpmPackage(
       : undefined;
   const spec =
     registration &&
-    (await resolveNpmReinstallSpec(
+    resolveNpmReinstallSpec(
       registration[1],
       group.packageName,
       group.projectRoot,
       projectDependency,
-    ));
+    );
   if (registration && spec) {
     logger.warn?.(message, {
       pluginId: registration[0],
-      command: formatCliCommand(`openclaw plugins install npm:${spec} --force --no-enable`, env),
+      command: formatNpmReinstallCommand(spec, env),
     });
   } else {
     logger.warn?.(
@@ -595,7 +598,7 @@ export async function repairInstalledOpenClawHostLinks(
       const project = await readSafePackageManifest(group.projectRoot).catch(() => null);
       const dependencies = asOptionalRecord(project?.dependencies);
       if (dependencies && Object.hasOwn(dependencies, group.packageName)) {
-        await warnMissingManagedNpmPackage(
+        warnMissingManagedNpmPackage(
           terminalText`The install directory for managed npm package ${group.packageName} is missing.`,
           group,
           params.logger,
@@ -639,7 +642,7 @@ async function relinkManagedNpmRoot(
     if (group) {
       group.inspected = true;
       if (manifest === null) {
-        await warnMissingManagedNpmPackage(
+        warnMissingManagedNpmPackage(
           terminalText`Managed npm package ${group.packageName} is missing package.json.`,
           group,
           params.logger,

@@ -22,21 +22,22 @@ it("restores the saved selector only for the exact version of a missing managed 
     JSON.stringify({ dependencies: { demo: "1.2.3" } }),
   );
   await seedInstalledPluginIndex(
-    { demo: { source: "npm", spec: "demo@latest", installPath } },
+    { demo: { source: "npm", spec: "demo@latest", installPath, integrity: "sha512-saved" } },
     { stateDir, candidates: [] },
   );
   expect(await resolveIncompleteNpmReinstall("demo@1.2.3", env)).toEqual({
     recordSpec: "demo@latest",
     expectedPluginId: "demo",
+    expectedIntegrity: "sha512-saved",
   });
   expect(await resolveIncompleteNpmReinstall("demo@1.2.4", env)).toBeUndefined();
   fs.writeFileSync(path.join(installPath, "package.json"), '{"name":"demo","version":"1.2.3"}');
   expect(await resolveIncompleteNpmReinstall("demo@1.2.3", env)).toBeUndefined();
 });
 
-it("withholds an exact project dependency when the ledger identifies a different package", async () => {
+it("withholds an exact project dependency when the ledger identifies a different package", () => {
   expect(
-    await resolveNpmReinstallSpec(
+    resolveNpmReinstallSpec(
       { source: "npm", spec: "@old/demo@latest" },
       "@new/demo",
       "/unused",

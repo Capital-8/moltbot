@@ -32,7 +32,6 @@ import {
   clearLoadInstalledPluginIndexInstallRecordsCache,
   loadInstalledPluginIndexInstallRecords,
   recordPluginInstallInRecords,
-  removePluginInstallRecordFromRecords,
   withoutPluginInstallRecords,
 } from "./installed-plugin-index-records.js";
 import { loadInstalledPluginIndex } from "./installed-plugin-index.js";
@@ -205,7 +204,6 @@ type PluginInstallPersistenceParams = {
   env?: NodeJS.ProcessEnv;
   pluginId: string;
   install: Omit<PluginInstallUpdate, "pluginId">;
-  replacedPluginId?: string;
   enable?: boolean;
   replaceUninstallMarker?: boolean;
   invalidateRuntimeCache?: boolean;
@@ -262,33 +260,18 @@ async function persistPluginInstallOwned(
         params.persistenceLogger?.warn?.(managementMessage);
         runtime.log(theme.warn(message));
       };
-      const oldId = params.replacedPluginId ?? params.pluginId;
-      if (params.replacedPluginId && Object.hasOwn(installRecords, params.pluginId)) {
-        throw new Error(`Cannot replace the separately registered plugin "${params.pluginId}".`);
-      }
-      const previousInstall = installRecords[oldId];
+      const previousInstall = installRecords[params.pluginId];
       const replacedInstallRemoval = resolveReplacedManagedInstallRemoval({
-        pluginId: oldId,
+        pluginId: params.pluginId,
         previousInstall,
         nextInstall: params.install,
       });
-      const nextInstallRecords = recordPluginInstallInRecords(
-        params.replacedPluginId
-          ? removePluginInstallRecordFromRecords(installRecords, oldId)
-          : installRecords,
-        {
-          pluginId: params.pluginId,
-          ...params.install,
-        },
-      );
+      const nextInstallRecords = recordPluginInstallInRecords(installRecords, {
+        pluginId: params.pluginId,
+        ...params.install,
+      });
       let reconciledConfig = reconcileNpmPluginLoadPath({
-        config: params.replacedPluginId
-          ? (await import("./update-config.js")).migratePluginConfigId(
-              params.snapshot.config,
-              oldId,
-              params.pluginId,
-            )
-          : params.snapshot.config,
+        config: params.snapshot.config,
         previousInstall,
         nextInstall: params.install,
       });

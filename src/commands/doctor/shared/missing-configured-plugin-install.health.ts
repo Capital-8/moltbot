@@ -192,8 +192,7 @@ export function configuredPluginInstallIssueToHealthFinding(
 ): HealthFinding {
   const detail = CONFIGURED_PLUGIN_INSTALL_ISSUE_DETAILS[issue.kind];
   const installSpec = "installSpec" in issue ? issue.installSpec : undefined;
-  const installTarget =
-    "installSource" in issue && issue.installSource === "npm" ? `npm:${installSpec}` : installSpec;
+  const recordedNpm = "installSource" in issue && issue.installSource === "npm";
   const subject = issue.kind === "stale-version-bound-runtime" ? "runtime plugin" : "plugin";
   const message = `Configured ${subject} ${issue.pluginId} ${detail.message}`;
   return {
@@ -210,9 +209,11 @@ export function configuredPluginInstallIssueToHealthFinding(
       issue.kind === "missing-install-record"
         ? `Run \`openclaw doctor --fix\` to install ${issue.installSpec}.`
         : (detail.fixHint ??
-          (installSpec
-            ? `Run \`openclaw plugins install ${installTarget} --force\` to reinstall the configured plugin package.`
-            : "Run `openclaw doctor --fix` to repair the configured plugin install. An exact reinstall command is unavailable because the install record has no package spec.")),
+          (recordedNpm
+            ? "Run `openclaw doctor --fix` to repair the configured npm plugin."
+            : installSpec
+              ? `Run \`openclaw plugins install ${installSpec} --force\` to reinstall the configured plugin package.`
+              : "Run `openclaw doctor --fix` to repair the configured plugin install. An exact reinstall command is unavailable because the install record has no package spec.")),
   };
 }
 

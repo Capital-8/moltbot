@@ -247,7 +247,7 @@ describe("plugin inventory install health", () => {
           source: "npm",
           ...(scenario === "missing-dependency-no-spec"
             ? { resolvedName: packageName }
-            : { spec: packageName }),
+            : { spec: `${packageName}@latest` }),
           installPath: packageDir,
           version: "1.0.0",
         };
@@ -255,7 +255,7 @@ describe("plugin inventory install health", () => {
       ? scenario === "clawhub-package-selector-fallback"
         ? `clawhub:${clawhubPackage}`
         : `clawhub:${clawhubPackage}@1.0.0`
-      : `npm:${packageName}`;
+      : `npm:${packageName}@1.0.0`;
     const index = loadInstalledPluginIndex({
       config,
       env,
@@ -345,7 +345,13 @@ describe("plugin inventory install health", () => {
               level: "error",
               code: "plugin-verification",
               message: expect.stringContaining("install incomplete"),
-              fixHint: `Run \`openclaw plugins install ${expectedInstallTarget} --force\` to reinstall the plugin.`,
+              fixHint: clawhub
+                ? `Run \`openclaw plugins install ${expectedInstallTarget} --force\` to reinstall the plugin.`
+                : scenario === "empty-project"
+                  ? `Run \`openclaw plugins install ${expectedInstallTarget} --force --no-enable\` to reinstall the plugin.`
+                  : scenario === "missing-project-package-json"
+                    ? "Run `openclaw doctor --fix` to check repair options for this npm install."
+                    : `Run \`openclaw plugins install npm:${record.spec ?? record.resolvedName} --force --no-enable\` to reinstall the plugin.`,
             }),
           );
           expect.soft(report.diagnostics).not.toContainEqual(

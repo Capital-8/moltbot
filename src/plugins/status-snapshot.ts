@@ -3,6 +3,7 @@ import path from "node:path";
 import { uniqueStrings } from "@openclaw/normalization-core/string-normalization";
 import { getRuntimeConfig } from "../config/config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
 import { resolveUserPath } from "../utils.js";
 import {
   formatPluginCapabilityConsentRequired,
@@ -18,6 +19,11 @@ import { createBlockedPluginDiagnosticLookup } from "./discovery-availability.js
 import { createInstalledPluginOwnershipResolver } from "./installed-plugin-package-ownership.js";
 import { resolveRetainedManagedNpmInstallPackageInfo } from "./managed-npm-retention.js";
 import { createManifestProviderIdLists } from "./manifest-provider-ids.js";
+import {
+  formatNpmReinstallCommand,
+  missingManagedNpmReinstallSpec,
+  uniqueNpmReinstallOwners,
+} from "./npm-reinstall-spec.js";
 import { tracksPluginDependencyStatus } from "./official-external-plugin-repair-hints.js";
 import { pluginCacheStatSync } from "./plugin-cache-files.js";
 import { getPluginMetadataSnapshotCache, withPluginCache } from "./plugin-cache.js";
@@ -73,18 +79,34 @@ export function projectPluginInstallHealth<T extends PluginDependencyHealthRegis
       env: params.env,
     });
     const records = new Map(index.plugins.map((record) => [record.pluginId, record]));
-    const installSelectors = new Map(
-      Object.entries(index.installRecords).map(([owner, record]) => {
+    let npmOwners: ReturnType<typeof uniqueNpmReinstallOwners> | undefined;
+    function installFixHint(owner: string, issue: "metadata" | "dependencies"): string {
+      const record = index.installRecords[owner];
+      if (record?.source === "path") {
+        return "Restore the plugin at its configured local path, then run `openclaw doctor --fix`.";
+      }
+      if (record?.source === "npm") {
+        npmOwners ??= uniqueNpmReinstallOwners(index.installRecords);
+        const saved = parseRegistryNpmSpec(
+          record.spec ?? record.resolvedSpec ?? record.resolvedName ?? "",
+        );
         const spec =
-          record.spec ??
-          record.resolvedSpec ??
-          (record.source === "clawhub"
-            ? `clawhub:${record.clawhubPackage ?? owner}`
-            : (record.resolvedName ?? owner));
-        return [owner, record.source === "npm" ? `npm:${spec}` : spec];
-      }),
-    );
-    const installTargets = new Map<string, string>();
+          issue === "dependencies" && saved && npmOwners.get(saved.name)?.[0] === owner
+            ? saved.raw
+            : missingManagedNpmReinstallSpec(owner, record, npmOwners, params.env);
+        return spec
+          ? `Run \`${formatNpmReinstallCommand(spec, params.env)}\` to reinstall the plugin.`
+          : "Run `openclaw doctor --fix` to check repair options for this npm install.";
+      }
+      const spec =
+        record?.spec ??
+        record?.resolvedSpec ??
+        (record?.source === "clawhub"
+          ? `clawhub:${record.clawhubPackage ?? owner}`
+          : (record?.resolvedName ?? owner));
+      return `Run \`openclaw plugins install ${spec} --force\` to reinstall the plugin.`;
+    }
+    const installFixHints = new Map<string, string>();
     const preparedPlugins = registry.plugins.map((plugin) => {
       const record = records.get(plugin.id);
       const manifest = manifests.get(plugin.id);
@@ -107,12 +129,6 @@ export function projectPluginInstallHealth<T extends PluginDependencyHealthRegis
         install?.source === "npm" && install.installPath
           ? resolveUserPath(install.installPath, params.env)
           : undefined;
-      if (installed && (install?.source === "npm" || install?.source === "clawhub")) {
-        installTargets.set(
-          plugin.id,
-          installSelectors.get(installed.installOwner) ?? installed.installOwner,
-        );
-      }
       const rootDir = plugin.rootDir ?? record.rootDir;
       // Runtime inspections can select another root without changing the metadata generation.
       const useMetadataCache = rootDir === record.rootDir && !plugin.dependencyStatus;
@@ -135,15 +151,19 @@ export function projectPluginInstallHealth<T extends PluginDependencyHealthRegis
           cache.dependencyStatus.set(manifest, dependencyStatus);
         }
       }
+      if (
+        plugin.enabled &&
+        !dependencyStatus.requiredInstalled &&
+        installed &&
+        (install?.source === "npm" || install?.source === "clawhub")
+      ) {
+        installFixHints.set(plugin.id, installFixHint(installed.installOwner, "dependencies"));
+      }
       return { ...plugin, dependencyStatus };
     });
     const plugins = new Map(preparedPlugins.map((plugin) => [plugin.id, plugin]));
     const config = normalizePluginsConfig(params.config?.plugins);
     for (const installOwner of Object.keys(index.installRecords)) {
-      const installId =
-        index.installRecords[installOwner]?.source === "path"
-          ? null
-          : (installSelectors.get(installOwner) ?? installOwner);
       const resolved = ownership.resolveUpdate(installOwner);
       if (!resolved.ok || resolved.value.kind === "operator-managed") {
         continue;
@@ -165,7 +185,7 @@ export function projectPluginInstallHealth<T extends PluginDependencyHealthRegis
             pluginInstallIncompleteDiagnostic(
               installOwner,
               "plugin metadata is missing.",
-              installId,
+              installFixHint(installOwner, "metadata"),
             ),
           );
         }
@@ -213,7 +233,7 @@ export function projectPluginInstallHealth<T extends PluginDependencyHealthRegis
             pluginInstallIncompleteDiagnostic(
               id,
               missingManifest ? "plugin manifest is missing." : "package.json is missing.",
-              installId,
+              installFixHint(installOwner, "metadata"),
             ),
           ),
         );
@@ -238,7 +258,7 @@ export function projectPluginInstallHealth<T extends PluginDependencyHealthRegis
     }
     return projectPluginDependencyHealth(
       { ...registry, plugins: preparedPlugins, diagnostics },
-      installTargets,
+      installFixHints,
     );
   });
 }
