@@ -892,8 +892,9 @@ private struct ChatActivitySubagentsPage: View {
                     ForEach(rows) { child in
                         ChatActivityChildRow(
                             child: child,
-                            model: self.viewModel.modelChoice(modelID: child.model, provider: child.modelProvider)?
-                                .name ?? child.model,
+                            modelChoice: self.viewModel.modelChoice(
+                                modelID: child.model,
+                                provider: child.modelProvider),
                             showsSeparator: child.id != rows.last?.id,
                             viewModel: self.viewModel,
                             row: activity.rows[child.key],
@@ -966,7 +967,7 @@ private struct ChatActivityTabsBar<Tabs: View>: ViewModifier {
 
 private struct ChatActivityChildRow: View {
     let child: ChatActivityChild
-    let model: String?
+    let modelChoice: OpenClawChatModelChoice?
     let showsSeparator: Bool
     let viewModel: OpenClawChatViewModel
     let row: OpenClawChatSessionEntry?
@@ -981,7 +982,12 @@ private struct ChatActivityChildRow: View {
         let stop = self.action?.target == target ? self.action : nil
         Button { self.onOpen(self.child.key, self.child.name) } label: {
             HStack(spacing: 12) {
-                OpenClawSubagentAvatar(key: self.child.key)
+                if let provider = self.child.modelProvider, ChatProviderMarks.iconName(for: provider) != nil {
+                    ChatProviderMark(providerID: provider)
+                        .frame(width: 32, height: 32)
+                } else {
+                    OpenClawSubagentAvatar(key: self.child.key)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: self.child.name).font(OpenClawChatTypography.settingsBody)
                         .foregroundStyle(.primary).lineLimit(2)
@@ -1002,6 +1008,10 @@ private struct ChatActivityChildRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityValue(Text(verbatim: self.child.modelProvider.map {
+            ChatPayloadDecoding.trimmedNonEmptyString(self.modelChoice?.providerName) ?? ChatModelPickerStore
+                .providerDisplayName($0)
+        } ?? ""))
         .accessibilityIdentifier("chat-activity-child-\(self.child.key)")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if let stop {
@@ -1062,7 +1072,7 @@ private struct ChatActivityChildRow: View {
         } else {
             time = nil
         }
-        let facts = [self.model, time].compactMap(\.self).joined(separator: " · ")
+        let facts = [self.modelChoice?.name ?? self.child.model, time].compactMap(\.self).joined(separator: " · ")
         guard self.child.state != .done, self.child.state != .working else { return AttributedString(facts) }
         var status = AttributedString(ChatActivityChildFacts.stateName(self.child.state))
         if self.child.state == .failed { status.foregroundColor = Color(uiColor: .systemRed) }
