@@ -982,8 +982,9 @@ private struct ChatActivityChildRow: View {
         let stop = self.action?.target == target ? self.action : nil
         Button { self.onOpen(self.child.key, self.child.name) } label: {
             HStack(spacing: 12) {
-                if let provider = self.child.modelProvider, ChatProviderMarks.iconName(for: provider) != nil {
+                if let provider = self.child.modelProvider, ChatProviderMarks.assetName(for: provider) != nil {
                     ChatProviderMark(providerID: provider)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 32, height: 32)
                 } else {
                     OpenClawSubagentAvatar(key: self.child.key)
