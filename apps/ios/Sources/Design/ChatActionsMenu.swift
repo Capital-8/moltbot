@@ -7,6 +7,7 @@ import SwiftUI
 struct ChatActionsMenu: View {
     enum Item: Hashable {
         case newChat
+        case share
         case pin
         case rename
         case moveToGroup
@@ -23,10 +24,11 @@ struct ChatActionsMenu: View {
         hasInfoPage: Bool,
         hasContextUsage: Bool,
         canArchive: Bool,
-        canDelete: Bool) -> [[Item]]
+        canDelete: Bool,
+        canShare: Bool = false) -> [[Item]]
     {
         let sections: [[Item]] = [
-            isMainChat ? [] : [.newChat],
+            (isMainChat ? [] : [.newChat]) + (isSaved && canShare ? [.share] : []),
             isSaved ? [.pin] + (isMainChat || !hasInfoPage ? [.rename] : []) + [.moveToGroup] : [],
             !hasInfoPage && hasContextUsage ? [.contextUsage] : [],
             (!hasInfoPage && isSaved && canArchive ? [.archive] : []) + (isSaved && canDelete ? [.delete] : []),
@@ -45,6 +47,8 @@ struct ChatActionsMenu: View {
     let hasInfoPage: Bool
     let isDisabled: Bool
     let newChat: () -> Void
+    /// Opens the chat's Share sheet; nil where the chat can't be shared.
+    var share: (() -> Void)?
 
     @State private var editor: Editor?
     @State private var draftText = ""
@@ -68,7 +72,8 @@ struct ChatActionsMenu: View {
             canArchive: session.map { ChatSessionSidebarModel.canArchiveSession($0, mainSessionKey: mainKey) }
                 ?? false,
             canDelete: session.map { ChatSessionSidebarModel.canDeleteSession(key: $0.key, mainSessionKey: mainKey) }
-                ?? false)
+                ?? false,
+            canShare: self.share != nil)
     }
 
     var body: some View {
@@ -129,6 +134,11 @@ struct ChatActionsMenu: View {
         case .newChat:
             Button(action: self.newChat) {
                 Label("New Chat", systemImage: "plus.bubble")
+            }
+            .disabled(self.isDisabled)
+        case .share:
+            Button { self.share?() } label: {
+                Label("Share…", systemImage: "person.badge.plus")
             }
             .disabled(self.isDisabled)
         case .pin:
