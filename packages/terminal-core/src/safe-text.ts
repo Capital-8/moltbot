@@ -1,5 +1,13 @@
 import { stripAnsi } from "./ansi.js";
 
+const visibleEscapes: Readonly<Record<string, string | undefined>> = {
+  "\r": "\\r",
+  "\n": "\\n",
+  "\t": "\\t",
+  "\u2028": "\\u2028",
+  "\u2029": "\\u2029",
+};
+
 /** Return whether text contains C0 or C1 terminal control characters. */
 export function hasTerminalControl(input: string): boolean {
   return input.search(/\p{Cc}/u) !== -1;
@@ -10,8 +18,9 @@ export function hasTerminalControl(input: string): boolean {
  */
 export function sanitizeTerminalText(input: string): string {
   // Strip escapes first so removed bytes cannot become a new ANSI sequence.
-  return stripAnsi(input).replace(/[\p{Cc}\p{Bidi_Control}]/gu, (control) =>
-    control === "\r" ? "\\r" : control === "\n" ? "\\n" : control === "\t" ? "\\t" : "",
+  return stripAnsi(input).replace(
+    /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,
+    (control) => visibleEscapes[control] ?? "",
   );
 }
 
