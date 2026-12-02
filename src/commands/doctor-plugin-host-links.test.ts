@@ -160,12 +160,12 @@ it("reports a missing managed package manifest before inferring a plugin ID", as
   await maybeRepairPluginOpenClawHostLinks({
     ...doctorParams(stateDir, true),
     installRecords: {
-      brave: { source: "npm", installPath: packageDir, resolvedName: "@openclaw/brave-plugin" },
+      brave: { source: "npm", installPath: packageDir, spec: "@openclaw/brave-plugin@2026.11.11" },
     },
   });
 
   expect(note).toHaveBeenCalledExactlyOnceWith(
-    "OpenClaw host peer link warnings:\n- Managed npm package @openclaw/brave-plugin is missing package.json.",
+    "OpenClaw host peer link warnings:\n- Managed npm package @openclaw/brave-plugin is missing package.json. Run `openclaw plugins install npm:@openclaw/brave-plugin@2026.11.11 --force` to reinstall it.",
     "Plugin registry",
   );
 });

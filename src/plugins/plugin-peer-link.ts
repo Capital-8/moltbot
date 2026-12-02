@@ -8,9 +8,11 @@ import {
   readStandaloneRuntimeManifest,
   readStandaloneRuntimeManifestForRoot,
 } from "../../cli-invocation.mjs";
+import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolveServingGitReleasePrefix } from "../infra/git-release-paths.js";
 import { resolveUserPath } from "../infra/home-dir.js";
+import { parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 import { sameFsObject } from "../infra/path-case.js";
 import { safeStat } from "../infra/path-existence.js";
@@ -523,7 +525,13 @@ async function relinkManagedNpmRoot(
     if (!manifest) {
       if (manifest === null && records) {
         const name = managedPackageNameFromDir({ npmRoot: params.npmRoot, packageDir });
-        params.logger.warn?.(`Managed npm package ${name} is missing package.json.`);
+        const record = records.length === 1 ? records[0]?.[1] : undefined;
+        const spec = parseRegistryNpmSpec(record?.spec ?? record?.resolvedSpec ?? "");
+        const recovery =
+          spec?.name === name
+            ? `Run \`${formatCliCommand(`openclaw plugins install npm:${spec.raw} --force`, params.env)}\` to reinstall it.`
+            : "Reinstall it from its original npm spec.";
+        params.logger.warn?.(`Managed npm package ${name} is missing package.json. ${recovery}`);
       }
       continue;
     }
