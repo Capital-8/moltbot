@@ -8,6 +8,7 @@ import {
   readStandaloneRuntimeManifest,
   readStandaloneRuntimeManifestForRoot,
 } from "../../cli-invocation.mjs";
+import { terminalText } from "../../packages/terminal-core/src/safe-text.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolveServingGitReleasePrefix } from "../infra/git-release-paths.js";
@@ -207,10 +208,12 @@ function warnForMismatchedNpmRecords(
     const recordedName =
       record.resolvedName ?? parseRegistryNpmSpec(record.resolvedSpec ?? record.spec ?? "")?.name;
     if (manifestPluginId && manifestPluginId !== pluginId) {
-      logger.warn?.(`Skipped registered plugin ${pluginId}: resolves to another plugin.`);
+      logger.warn?.(
+        terminalText`Skipped registered plugin ${pluginId}: resolves to another plugin.`,
+      );
     } else if (packageName && recordedName && recordedName !== packageName) {
       logger.warn?.(
-        `The install record for ${pluginId} names npm package ${recordedName}. The installed package is ${packageName}. Check which npm package should supply this plugin.`,
+        terminalText`The install record for ${pluginId} names npm package ${recordedName}. The installed package is ${packageName}. Check which npm package should supply this plugin.`,
       );
     }
   }
@@ -462,7 +465,7 @@ export async function reconcileRegisteredOpenClawHostLinks(
       expectedPackageDir = path.resolve(resolvePluginInstallDir(pluginId, extensionsRoot));
     } catch {
       params.logger?.warn?.(
-        `Skipped registered plugin ${pluginId}: invalid install path or plugin ID.`,
+        terminalText`Skipped registered plugin ${pluginId}: invalid install path or plugin ID.`,
       );
       continue;
     }
@@ -499,7 +502,7 @@ export async function reconcileRegisteredOpenClawHostLinks(
       const reason = insideExtensions
         ? "resolves to another plugin"
         : "outside the extensions root";
-      params.logger.warn(`Skipped registered plugin ${pluginId}: ${reason}.`);
+      params.logger.warn(terminalText`Skipped registered plugin ${pluginId}: ${reason}.`);
       continue;
     }
 
@@ -583,7 +586,7 @@ export async function repairInstalledOpenClawHostLinks(
       const dependencies = asOptionalRecord(project?.dependencies);
       if (dependencies && Object.hasOwn(dependencies, group.packageName)) {
         params.logger.warn?.(
-          `The install directory for managed npm package ${group.packageName} is missing. ${npmReinstallHint(group, params.env)}`,
+          terminalText`The install directory for managed npm package ${group.packageName} is missing. ${npmReinstallHint(group, params.env)}`,
         );
       }
     }
@@ -623,7 +626,7 @@ async function relinkManagedNpmRoot(
       group.inspected = true;
       if (manifest === null) {
         params.logger.warn?.(
-          `Managed npm package ${group.packageName} is missing package.json. ${npmReinstallHint(group, params.env)}`,
+          terminalText`Managed npm package ${group.packageName} is missing package.json. ${npmReinstallHint(group, params.env)}`,
         );
       } else if (manifest) {
         warnForMismatchedNpmRecords(packageDir, manifest, group.records, params.logger);
