@@ -305,7 +305,7 @@ final class SidebarStartupPinsTests: XCTestCase {
         XCTAssertEqual(drawer.sessions.map(\.key), [pin.key])
     }
 
-    func testDrawerNamesAgentSlotBeforeFirstRoster() throws {
+    func testDrawerShowsOpenClawBrandBeforeFirstRoster() throws {
         let app = NodeAppModel()
         app.connectedGatewayID = UUID().uuidString
         let sidebar = RootSidebar(
@@ -325,7 +325,8 @@ final class SidebarStartupPinsTests: XCTestCase {
         }
         let words = try Self.words(in: Self.labels(in: image))
         XCTAssertTrue(words.contains("Sessions"), "The drawer must be visible")
-        XCTAssertTrue(words.contains("Agent"), "The drawer must identify the agent slot before its first roster")
+        XCTAssertTrue(words.contains("OpenClaw"), "Before the first roster, the drawer shows the product brand")
+        XCTAssertFalse(words.contains("Agent"))
     }
 
     func testDrawerDoesNotExposePartialPinsWhileReconnecting() async throws {

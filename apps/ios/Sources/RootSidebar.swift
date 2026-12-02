@@ -74,18 +74,12 @@ struct RootSidebar: View {
                 RootSidebarAgentIdentity(selectedAgent: selectedAgent)
                 self.attentionBadges(for: self.model.sessions, targetID: "agent:\(selectedAgent.id)")
             } else {
-                HStack(spacing: 9) {
-                    Circle()
-                        .fill(OpenClawSidebarPalette.elevated)
-                        .overlay(Circle().strokeBorder(OpenClawSidebarPalette.hairline, lineWidth: 1))
-                        .frame(width: 36, height: 36)
-                        .accessibilityHidden(true)
-                    Text(String(localized: "Agent"))
-                        .font(OpenClawType.subheadSemiBold)
-                        .foregroundStyle(OpenClawSidebarPalette.muted)
-                        .lineLimit(1)
-                }
-                .frame(minHeight: 44, alignment: .leading)
+                Image("OpenClawHorizontal")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 112)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .accessibilityLabel(Text(verbatim: "OpenClaw"))
             }
             Spacer(minLength: 0)
             self.headerIconButton(
