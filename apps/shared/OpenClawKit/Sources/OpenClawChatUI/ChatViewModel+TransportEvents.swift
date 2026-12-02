@@ -61,7 +61,7 @@ extension OpenClawChatViewModel {
             return self.handleActivityEvent(evt)
         case .questionRequested, .questionResolved:
             return self.handleQuestionEvent(evt)
-        case .presence, .sessionParticipantApproval:
+        case .presence, .sessionParticipantApproval, .sessionSuggestion:
             self.handleParticipationEvent(evt)
         case .routeChanged, .reconnected, .seqGap:
             self.forgetActivityChildrenOnRouteChange(evt)
