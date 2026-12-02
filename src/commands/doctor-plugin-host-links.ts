@@ -1,6 +1,6 @@
 import path from "node:path";
 import { coerceErrorMessage as formatPackageReadFailure } from "@openclaw/normalization-core/error-coercion";
-import { note, noteCommandBlock } from "../../packages/terminal-core/src/note.js";
+import { note } from "../../packages/terminal-core/src/note.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { hasErrnoCode } from "../infra/errno.js";
@@ -27,7 +27,6 @@ type PluginHostLinkDoctorParams = InstalledPluginIndexRecordStoreOptions & {
   prompter: Pick<DoctorPrompter, "shouldRepair">;
   installRecords?: Record<string, PluginInstallRecord>;
   beforePersistentEffect?: () => void | Promise<void>;
-  pendingReinstallCommands?: Map<string, string>;
 };
 
 type PluginPackageReadFailure = {
@@ -166,22 +165,15 @@ export async function maybeRepairPluginOpenClawHostLinks(
   }
 
   const installRecords = params.installRecords ?? (await loadHostLinkInstallRecords(params));
-  const npmRoots = resolveHostLinkNpmRoots(params, installRecords);
 
-  const warnings: string[] = [];
-  const reinstallCommands = params.pendingReinstallCommands ?? new Map<string, string>();
+  const warnings = new Set<string>();
   const logger = {
     info() {},
-    warn: (message: string, reinstall?: { pluginId: string; command: string }) => {
-      warnings.push(`- ${message.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}`);
-      if (reinstall) {
-        reinstallCommands.set(reinstall.pluginId, reinstall.command);
-      }
-    },
+    warn: (message: string) =>
+      warnings.add(`- ${message.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}`),
   };
   const repair = await repairInstalledOpenClawHostLinks({
-    managedNpmRoots: npmRoots,
-    installRecords: installRecords ?? {},
+    installRecords,
     extensionsDir: resolveRegisteredPluginExtensionsRoot(params),
     env: params.env,
     stateDir: params.stateDir,
@@ -206,12 +198,8 @@ export async function maybeRepairPluginOpenClawHostLinks(
       );
     }
   }
-  if (warnings.length > 0) {
+  if (warnings.size > 0) {
     note(["OpenClaw host peer link warnings:", ...warnings].join("\n"), "Plugin registry");
-  }
-
-  if (!params.pendingReinstallCommands && reinstallCommands.size > 0) {
-    noteCommandBlock([...reinstallCommands.values()].join("\n"));
   }
 
   return repair.managedRepaired > 0 || repair.registeredRepaired > 0;

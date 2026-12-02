@@ -238,8 +238,12 @@ export function buildManagedPluginDependencyStatus(params: {
 export function pluginInstallIncompleteDiagnostic(
   pluginId: string,
   detail: string,
-  fixHint: string,
+  installId: string | null = pluginId,
 ): PluginDiagnostic {
+  const fixHint =
+    installId === null
+      ? "Restore the plugin at its configured local path, then run `openclaw doctor --fix`."
+      : `Run \`openclaw plugins install ${installId} --force\` to reinstall the plugin.`;
   return {
     level: "error",
     pluginId,
@@ -252,21 +256,20 @@ export function pluginInstallIncompleteDiagnostic(
 /** Projects install failures consistently across cold plugin status surfaces. */
 export function projectPluginDependencyHealth<T extends PluginDependencyHealthRegistry>(
   registry: T,
-  installFixHints: ReadonlyMap<string, string> = new Map(),
+  installTargets: ReadonlyMap<string, string> = new Map(),
 ): T {
   const diagnostics = [...registry.diagnostics];
   const plugins = registry.plugins.map((plugin) => {
     if (!plugin.enabled) {
       return plugin;
     }
-    const fixHint = installFixHints.get(plugin.id);
     const dependencyFailure: PluginDiagnostic | undefined =
       plugin.dependencyStatus?.requiredInstalled === false
-        ? fixHint
+        ? installTargets.has(plugin.id)
           ? pluginInstallIncompleteDiagnostic(
               plugin.id,
               `required dependencies are missing: ${plugin.dependencyStatus.missing.join(", ")}.`,
-              fixHint,
+              installTargets.get(plugin.id),
             )
           : {
               level: "error" as const,

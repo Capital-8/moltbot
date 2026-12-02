@@ -664,37 +664,9 @@ describe("plugin peer links", () => {
       expect(warn).not.toHaveBeenCalled();
 
       fs.mkdirSync(extensionsDir);
-      const manifestFile = path.join(packageDir, "openclaw.plugin.json");
-      writeJson(manifestFile, { id: "peer-plugin", configSchema: { type: "object" } });
-      const packageName = "peer\nplugin";
-      writeJson(path.join(packageDir, "package.json"), {
-        name: packageName,
-        dependencies: { openclaw: "*" },
-      });
-      const otherRecord = {
-        other: { source: "npm" as const, installPath: packageDir, resolvedName: packageName },
-      };
-      await reconcileRegisteredOpenClawHostLinks({
+      await repairInstalledOpenClawHostLinks({
         ...registered,
-        installRecords: {
-          ...otherRecord,
-          "peer-plugin": {
-            source: "npm",
-            installPath: packageDir,
-            spec: "@old/peer-plugin@latest",
-          },
-        },
-        logger: { warn },
-      });
-      expect(warn.mock.calls.map(([message]) => message)).toEqual([
-        "Skipped registered plugin other: resolves to another plugin.",
-        "The install record for peer-plugin names npm package @old/peer-plugin. The installed package is peer\\nplugin. Check which npm package should supply this plugin.",
-      ]);
-      fs.unlinkSync(manifestFile);
-      warn.mockClear();
-      await reconcileRegisteredOpenClawHostLinks({
-        ...registered,
-        installRecords: otherRecord,
+        managedNpmRoots: [],
         logger: { warn },
       });
       expect(warn).not.toHaveBeenCalled();

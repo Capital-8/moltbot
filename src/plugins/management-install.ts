@@ -322,44 +322,6 @@ export async function installManagedPluginSource(
         prepareSettlement,
       );
     }
-    if (
-      request.source === "npm" &&
-      request.mode === "update" &&
-      params.enable === false &&
-      !request.pin &&
-      !request.recordSpec
-    ) {
-      const { resolveIncompleteNpmReinstall } = await import("./npm-reinstall-spec.js");
-      const recovery = await resolveIncompleteNpmReinstall(
-        request.spec,
-        params.env,
-        request.expectedPluginId,
-      );
-      if (recovery) {
-        if (
-          request.expectedIntegrity &&
-          recovery.expectedIntegrity &&
-          request.expectedIntegrity.trim() !== recovery.expectedIntegrity.trim()
-        ) {
-          return {
-            ok: false,
-            error: "The requested integrity differs from the saved npm install.",
-          };
-        }
-        return await installResolvedManagedPluginSource(
-          {
-            ...params,
-            request: {
-              ...request,
-              ...recovery,
-              expectedIntegrity: request.expectedIntegrity ?? recovery.expectedIntegrity,
-            },
-          },
-          assertCurrent,
-          prepareSettlement,
-        );
-      }
-    }
     let specs: Awaited<ReturnType<typeof resolveOfficialManagedInstallSpec>>;
     try {
       specs = await resolveOfficialManagedInstallSpec({

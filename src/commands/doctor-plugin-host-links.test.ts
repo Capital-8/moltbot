@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
 import { afterEach, expect, it, vi } from "vitest";
-import { note, noteCommandBlock } from "../../packages/terminal-core/src/note.js";
+import { note } from "../../packages/terminal-core/src/note.js";
 import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolvePluginNpmGenerationProjectDir } from "../plugins/install-paths.js";
@@ -22,7 +22,6 @@ import { hermeticEnv } from "./doctor-plugin-registry.test-support.js";
 
 vi.mock("../../packages/terminal-core/src/note.js", () => ({
   note: vi.fn(),
-  noteCommandBlock: vi.fn(),
 }));
 
 const tempDirs = useAutoCleanupTempDirTracker(afterEach);
@@ -33,7 +32,6 @@ function writeJson(dir: string, value: unknown, name = "package.json") {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(note).mockReset();
-  vi.mocked(noteCommandBlock).mockReset();
 });
 
 function makePlugin({
@@ -176,7 +174,7 @@ it("keeps recorded and installed npm names on the same warning line", async () =
 });
 
 it.each(["isolated", "legacy"])(
-  "reports missing managed files before inferring a plugin ID and preserves the installed version (%s)",
+  "reports missing managed files before inferring a plugin ID (%s)",
   async (layout) => {
     const stateDir = tempDirs.make("openclaw-host-missing-manifest-");
     const name = "@openclaw/brave-plugin";
@@ -202,20 +200,15 @@ it.each(["isolated", "legacy"])(
           brave: {
             source: "npm",
             installPath: packageDir,
-            spec: name + "@latest",
-            ...(layout === "legacy" ? {} : { version: "2026.11.11" }),
+            resolvedName: name,
           },
         },
       });
-    const recovery =
-      "openclaw plugins install npm:@openclaw/brave-plugin@2026.11.11 --force --no-enable";
     await repair();
     expect(note).toHaveBeenCalledExactlyOnceWith(
       `OpenClaw host peer link warnings:\n- Managed npm package ${name} is missing package.json.`,
       "Plugin registry",
     );
-    expect(noteCommandBlock).toHaveBeenCalledExactlyOnceWith(recovery);
-    vi.mocked(noteCommandBlock).mockClear();
     vi.mocked(note).mockClear();
     fs.rmSync(packageDir, { recursive: true });
     await repair();
@@ -223,7 +216,6 @@ it.each(["isolated", "legacy"])(
       `OpenClaw host peer link warnings:\n- The install directory for managed npm package ${name} is missing.`,
       "Plugin registry",
     );
-    expect(noteCommandBlock).toHaveBeenCalledExactlyOnceWith(recovery);
   },
 );
 

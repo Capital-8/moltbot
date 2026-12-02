@@ -156,7 +156,7 @@ describe("plugin update authority", () => {
             );
           });
         const repair = vi
-          .spyOn(peerLinks, "reconcileRegisteredOpenClawHostLinks")
+          .spyOn(peerLinks, "repairInstalledOpenClawHostLinks")
           .mockRejectedValueOnce(peerError);
         const params = {
           config: singleInstallConfig("demo", { source: "npm", spec: "demo@1.2.4", installPath }),
