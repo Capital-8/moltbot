@@ -91,10 +91,14 @@ export async function withHistoryDatabase<T>(
     }
     historyDatabaseScopes.set(key, retained);
     if (historyDatabaseScopes.size > MAX_RETAINED_HISTORY_DATABASES) {
-      const oldest = historyDatabaseScopes.entries().next().value!;
-      oldest[1].scope.close();
-      historyDatabaseScopes.delete(oldest[0]);
-      return { ok: true, value, closedHistoryDatabase: oldest[1].database };
+      // Evict the oldest scope no sibling lane is reading; the cache may exceed its cap until one is.
+      for (const [identity, oldest] of historyDatabaseScopes) {
+        oldest.scope.closeIfIdle();
+        if (!oldest.scope.hasRetainedConnection) {
+          historyDatabaseScopes.delete(identity);
+          return { ok: true, value, closedHistoryDatabase: oldest.database };
+        }
+      }
     }
     return { ok: true, value };
   } catch (error) {
