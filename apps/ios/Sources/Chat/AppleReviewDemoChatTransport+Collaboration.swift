@@ -14,6 +14,7 @@ extension LocalFixtureChatStore {
             "sessions.viewers.set": { _ in Data(#"{"sessionKeys":["agent:main:main"]}"#.utf8) },
             "session.members.listEvidence": { _ in Data(Self.sharedChatMembers.utf8) },
             "session.members.add": Self.memberChange,
+            "session.members.setAccess": Self.memberChange,
         ]
     }
 
