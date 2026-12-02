@@ -12,13 +12,12 @@ import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolveServingGitReleasePrefix } from "../infra/git-release-paths.js";
 import { resolveUserPath } from "../infra/home-dir.js";
-import { parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
+import { isExactSemverVersion, parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 import { sameFsObject } from "../infra/path-case.js";
 import { pathMayExistSync, safeStat } from "../infra/path-existence.js";
 import { isPathInside } from "../infra/path-guards.js";
 import {
-  matchesExpectedPluginId,
   resolveDefaultPluginNpmDir,
   resolvePluginInstallDir,
   resolveRegisteredGitCheckout,
@@ -151,7 +150,12 @@ function groupNpmInstallRecordsByPath(
       continue;
     }
     const managed = resolveManagedPluginNpmPackage(npmDir, packageDir);
-    if (managed && selected.has(managed.projectRoot)) {
+    // A sole missing legacy record can still be declared by the shared npm project.
+    // Keep that record for diagnostics without selecting the root for link repair.
+    if (
+      managed &&
+      (selected.has(managed.projectRoot) || path.relative(npmDir, managed.projectRoot) === "")
+    ) {
       recordsByPath.set(packageDir, {
         packageName: managed.packageName,
         projectRoot: managed.projectRoot,
@@ -165,11 +169,25 @@ function groupNpmInstallRecordsByPath(
 
 function npmReinstallHint(group: ManagedNpmRegistrations, env?: NodeJS.ProcessEnv): string {
   const record = group.records.length === 1 ? group.records[0]?.[1] : undefined;
-  for (const saved of [record?.resolvedSpec, record?.spec]) {
-    const spec = saved && parseRegistryNpmSpec(saved);
-    if (spec && spec.name === group.packageName) {
-      return `Run \`${formatCliCommand(`openclaw plugins install npm:${spec.raw} --force`, env)}\` to reinstall it.`;
-    }
+  const resolved = record?.resolvedSpec && parseRegistryNpmSpec(record.resolvedSpec);
+  const requested = record?.spec && parseRegistryNpmSpec(record.spec);
+  const packageName =
+    record?.resolvedName || (resolved && resolved.name) || (requested && requested.name);
+  const version =
+    packageName === group.packageName
+      ? [record?.resolvedVersion, record?.version].find(
+          (value) => value && isExactSemverVersion(value),
+        )
+      : undefined;
+  const exactVersion = version && parseRegistryNpmSpec(`${group.packageName}@${version.trim()}`);
+  const spec = [
+    resolved && resolved.selectorKind === "exact-version" ? resolved : undefined,
+    exactVersion,
+    resolved,
+    requested,
+  ].find((candidate) => candidate && candidate.name === group.packageName);
+  if (spec) {
+    return `Run \`${formatCliCommand(`openclaw plugins install npm:${spec.raw} --force`, env)}\` to reinstall it.`;
   }
   return "Reinstall it from its original npm spec.";
 }
@@ -183,17 +201,12 @@ function warnForMismatchedNpmRecords(
   const packageName = typeof manifest.name === "string" ? manifest.name.trim() : "";
   const pluginManifest = loadPluginManifest(packageDir);
   const manifestPluginId = pluginManifest.ok ? pluginManifest.manifest.id : undefined;
-  const installedId = manifestPluginId ?? packageName;
   for (const [pluginId, record] of records) {
+    const recordedName =
+      record.resolvedName ?? parseRegistryNpmSpec(record.resolvedSpec ?? record.spec ?? "")?.name;
     if (
-      (packageName && record.resolvedName && record.resolvedName !== packageName) ||
-      (installedId &&
-        !matchesExpectedPluginId({
-          expectedPluginId: pluginId,
-          pluginId: installedId,
-          manifestPluginId,
-          npmPluginId: packageName,
-        }))
+      (packageName && recordedName && recordedName !== packageName) ||
+      (manifestPluginId && manifestPluginId !== pluginId)
     ) {
       logger.warn?.(`Skipped registered plugin ${pluginId}: resolves to another plugin.`);
     }
@@ -535,10 +548,7 @@ export async function repairInstalledOpenClawHostLinks(
   },
 ): Promise<{ managedRepaired: number; registeredRepaired: number }> {
   const onPackageReadError = params.onPackageReadError;
-  const recordsByPath =
-    params.managedNpmRoots.length > 0 && params.logger.warn
-      ? groupNpmInstallRecordsByPath(params)
-      : undefined;
+  const recordsByPath = params.logger.warn ? groupNpmInstallRecordsByPath(params) : undefined;
   const results = await Promise.allSettled(
     params.managedNpmRoots.map((npmRoot) =>
       relinkManagedNpmRoot(

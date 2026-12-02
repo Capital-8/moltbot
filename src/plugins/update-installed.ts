@@ -44,7 +44,7 @@ import {
 import { withPluginLifecycleLeaseAsync } from "./plugin-lifecycle-lease.js";
 import {
   auditDeclaredOpenClawHostDependency,
-  repairInstalledOpenClawHostLinks,
+  reconcileRegisteredOpenClawHostLinks,
 } from "./plugin-peer-link.js";
 import {
   buildClawHubTrustSkippedOutcome,
@@ -349,15 +349,15 @@ async function runInstalledPluginUpdate(
       continue;
     }
     if (!params.dryRun && record.source === "npm" && currentVersion) {
-      const repaired = await repairInstalledOpenClawHostLinks({
-        managedNpmRoots: [],
+      const repaired = await reconcileRegisteredOpenClawHostLinks({
+        mode: "repair",
         installRecords: { [pluginId]: record },
         extensionsDir: resolveDefaultPluginExtensionsDir(),
         logger,
         beforePersistentApply: assertCurrent,
         beforePersistentEffect: params.beforePersistentEffect,
       });
-      changed = repaired.registeredRepaired > 0 || changed;
+      changed = repaired.repaired > 0 || changed;
     }
     const recordSourceFailure = async (
       message: string,

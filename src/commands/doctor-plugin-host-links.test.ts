@@ -95,6 +95,11 @@ it("audits and repairs only the selected managed npm generations", async () => {
         peerDependencies: { openclaw: "*" },
       });
       if (generation === 0) {
+        writeJson(
+          packageDir,
+          { id: pluginId, configSchema: { type: "object" } },
+          "openclaw.plugin.json",
+        );
         records[pluginId] = { source: "npm", installPath: packageDir, resolvedName: packageName };
         activePackages.push(packageDir);
       } else {
@@ -149,48 +154,54 @@ it("audits and repairs only the selected managed npm generations", async () => {
   }
 });
 
-it("reports missing managed files before inferring a plugin ID and preserves the resolved npm version", async () => {
-  const stateDir = tempDirs.make("openclaw-host-missing-manifest-");
-  const name = "@openclaw/brave-plugin";
-  const project = resolvePluginNpmGenerationProjectDir({
-    npmDir: path.join(stateDir, "npm"),
-    packageName: name,
-    generationKey: "active",
-  });
-  const packageDir = path.join(project, "node_modules", name);
-  makePlugin({ stateDir, packageDir, pluginId: "brave" });
-  writeJson(project, { private: true, dependencies: { [name]: "2026.11.11" } });
-  fs.unlinkSync(path.join(packageDir, "package.json"));
-  fs.unlinkSync(path.join(packageDir, "openclaw.plugin.json"));
-  fs.mkdirSync(path.join(stateDir, "extensions"));
+it.each(["isolated", "legacy"])(
+  "reports missing managed files before inferring a plugin ID and preserves the installed version (%s)",
+  async (layout) => {
+    const stateDir = tempDirs.make("openclaw-host-missing-manifest-");
+    const name = "@openclaw/brave-plugin";
+    const project =
+      layout === "legacy"
+        ? path.join(stateDir, "npm")
+        : resolvePluginNpmGenerationProjectDir({
+            npmDir: path.join(stateDir, "npm"),
+            packageName: name,
+            generationKey: "active",
+          });
+    const packageDir = path.join(project, "node_modules", name);
+    makePlugin({ stateDir, packageDir, pluginId: "brave" });
+    writeJson(project, { private: true, dependencies: { [name]: "2026.11.11" } });
+    fs.unlinkSync(path.join(packageDir, "package.json"));
+    fs.unlinkSync(path.join(packageDir, "openclaw.plugin.json"));
+    fs.mkdirSync(path.join(stateDir, "extensions"));
 
-  const repair = () =>
-    maybeRepairPluginOpenClawHostLinks({
-      ...doctorParams(stateDir, true),
-      installRecords: {
-        brave: {
-          source: "npm",
-          installPath: packageDir,
-          spec: name + "@latest",
-          resolvedSpec: name + "@2026.11.11",
+    const repair = () =>
+      maybeRepairPluginOpenClawHostLinks({
+        ...doctorParams(stateDir, true),
+        installRecords: {
+          brave: {
+            source: "npm",
+            installPath: packageDir,
+            spec: name + "@latest",
+            version: "2026.11.11",
+          },
         },
-      },
-    });
-  const recovery =
-    "Run `openclaw plugins install npm:@openclaw/brave-plugin@2026.11.11 --force` to reinstall it.";
-  await repair();
-  expect(note).toHaveBeenCalledExactlyOnceWith(
-    `OpenClaw host peer link warnings:\n- Managed npm package ${name} is missing package.json. ${recovery}`,
-    "Plugin registry",
-  );
-  vi.mocked(note).mockClear();
-  fs.rmSync(packageDir, { recursive: true });
-  await repair();
-  expect(note).toHaveBeenCalledExactlyOnceWith(
-    `OpenClaw host peer link warnings:\n- The install directory for managed npm package ${name} is missing. ${recovery}`,
-    "Plugin registry",
-  );
-});
+      });
+    const recovery =
+      "Run `openclaw plugins install npm:@openclaw/brave-plugin@2026.11.11 --force` to reinstall it.";
+    await repair();
+    expect(note).toHaveBeenCalledExactlyOnceWith(
+      `OpenClaw host peer link warnings:\n- Managed npm package ${name} is missing package.json. ${recovery}`,
+      "Plugin registry",
+    );
+    vi.mocked(note).mockClear();
+    fs.rmSync(packageDir, { recursive: true });
+    await repair();
+    expect(note).toHaveBeenCalledExactlyOnceWith(
+      `OpenClaw host peer link warnings:\n- The install directory for managed npm package ${name} is missing. ${recovery}`,
+      "Plugin registry",
+    );
+  },
+);
 
 it("warns and falls back for unreadable records without swallowing invalid records", async () => {
   const stateDir = tempDirs.make("openclaw-host-record-failure-");
