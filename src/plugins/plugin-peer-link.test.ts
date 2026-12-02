@@ -656,16 +656,19 @@ describe("plugin peer links", () => {
     "repairs a registered npm plugin when the operator-owned extensions root is a symlink",
     async () => {
       const root = makeTempDir();
-      const realExtensionsDir = path.join(root, "real-extensions");
+      const { packageDir, linkPath } = peerFixture("package-copy", false, path.join(root, "npm"));
       const extensionsDir = path.join(root, "extensions");
-      fs.mkdirSync(realExtensionsDir, { recursive: true });
-      fs.symlinkSync(realExtensionsDir, extensionsDir, "dir");
-      const { packageDir, linkPath } = peerFixture("package-copy", true, root);
+      const registered = { ...registeredRepair(packageDir), stateDir: root, extensionsDir };
+      const warn = vi.fn();
+      await reconcileRegisteredOpenClawHostLinks({ ...registered, logger: { warn } });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`${linkPath} points to`));
+
+      fs.symlinkSync(path.dirname(packageDir), extensionsDir, "dir");
       writeJson(path.join(packageDir, "package.json"), {
         name: "email",
         dependencies: { openclaw: "2026.7.1" },
       });
-      const result = await reconcileRegisteredOpenClawHostLinks(registeredRepair(packageDir));
+      const result = await reconcileRegisteredOpenClawHostLinks(registered);
 
       expect(result.repaired).toBe(1);
       expectHostLink(linkPath);

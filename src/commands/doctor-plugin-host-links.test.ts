@@ -102,13 +102,31 @@ it("audits and repairs only the selected managed npm generations", async () => {
       }
     }
   }
+  const firstPackage = expectDefined(activePackages[0], "first active package");
+  records.collision = { source: "npm", installPath: firstPackage, resolvedName: "@fixture/first" };
   await writeInstallRecords(stateDir, records);
   const reads = vi.spyOn(fs.promises, "readdir");
   const syncReads = vi.spyOn(fs, "readdirSync");
   const params = doctorParams(stateDir, false);
   const audit = await listPluginOpenClawHostLinkIssues(params);
-  await maybeRepairPluginOpenClawHostLinks({ ...params, prompter: { shouldRepair: true } });
+  const repairParams = { ...params, prompter: { shouldRepair: true } };
+  await maybeRepairPluginOpenClawHostLinks(repairParams);
+  // The scoped npm package and the plugin ID name different directories even in the same root.
+  fs.symlinkSync(
+    path.resolve(firstPackage, "../.."),
+    path.join(stateDir, "extensions"),
+    "junction",
+  );
+  await maybeRepairPluginOpenClawHostLinks(repairParams);
 
+  const notes = vi
+    .mocked(note)
+    .mock.calls.map(([message]) => message)
+    .join("\n");
+  expect(notes.match(/Skipped registered plugin .+/g)).toEqual([
+    "Skipped registered plugin collision: resolves to another plugin.",
+    "Skipped registered plugin collision: resolves to another plugin.",
+  ]);
   expect(
     syncReads.mock.calls.some(([dir]) => String(dir) === path.join(stateDir, "npm", "projects")),
   ).toBe(false);
@@ -129,6 +147,24 @@ it("audits and repairs only the selected managed npm generations", async () => {
       ),
     ).toBe(false);
   }
+});
+
+it("warns once when a registered managed package is missing its package.json", async () => {
+  const stateDir = tempDirs.make("openclaw-host-missing-manifest-");
+  const packageDir = path.join(stateDir, "npm", "node_modules", "email");
+  makePlugin({ stateDir, packageDir });
+  fs.unlinkSync(path.join(packageDir, "package.json"));
+  fs.mkdirSync(path.join(stateDir, "extensions"));
+
+  await maybeRepairPluginOpenClawHostLinks({
+    ...doctorParams(stateDir, true),
+    installRecords: { email: { source: "npm", installPath: packageDir } },
+  });
+
+  expect(note).toHaveBeenCalledExactlyOnceWith(
+    "OpenClaw host peer link warnings:\n- Skipped registered plugin email: package.json missing.",
+    "Plugin registry",
+  );
 });
 
 it("warns and falls back for unreadable records without swallowing invalid records", async () => {

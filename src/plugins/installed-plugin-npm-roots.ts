@@ -5,6 +5,24 @@ import { isPluginNpmManagedPath, isPluginNpmProjectDir } from "./install-paths.j
 import { resolveRetainedManagedNpmInstallPackageInfo } from "./managed-npm-retention.js";
 import { listManagedPluginNpmRootsSync } from "./npm-project-roots.js";
 
+/** A managed project may still exist after its package directory disappears. */
+export function resolveManagedPluginNpmPackage(npmRoot: string, packageDir: string) {
+  const info = resolveRetainedManagedNpmInstallPackageInfo(packageDir);
+  if (
+    info &&
+    ((path.relative(npmRoot, info.projectRoot) === "" &&
+      isPluginNpmManagedPath({ managedPath: packageDir, npmDir: npmRoot })) ||
+      isPluginNpmProjectDir({
+        packageName: info.packageName,
+        projectDir: info.projectRoot,
+        npmDir: npmRoot,
+      }))
+  ) {
+    return info;
+  }
+  return null;
+}
+
 /** Selects active managed projects without discovering unrelated generations. */
 export function listManagedPluginNpmRootsForInstallRecords(params: {
   npmRoot: string;
@@ -25,17 +43,8 @@ export function listManagedPluginNpmRootsForInstallRecords(params: {
       continue;
     }
     const packageDir = resolveUserPath(record.installPath, params.env);
-    const info = resolveRetainedManagedNpmInstallPackageInfo(packageDir);
-    if (
-      info &&
-      ((path.relative(npmRoot, info.projectRoot) === "" &&
-        isPluginNpmManagedPath({ managedPath: packageDir, npmDir: npmRoot })) ||
-        isPluginNpmProjectDir({
-          packageName: info.packageName,
-          projectDir: info.projectRoot,
-          npmDir: npmRoot,
-        }))
-    ) {
+    const info = resolveManagedPluginNpmPackage(npmRoot, packageDir);
+    if (info) {
       roots.add(info.projectRoot);
     }
   }
