@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolveUserPath } from "../utils.js";
@@ -11,7 +12,11 @@ export function resolveManagedPluginNpmPackage(npmRoot: string, packageDir: stri
   if (
     info &&
     ((path.relative(npmRoot, info.projectRoot) === "" &&
-      isPluginNpmManagedPath({ managedPath: packageDir, npmDir: npmRoot })) ||
+      isPluginNpmManagedPath({
+        managedPath: packageDir,
+        npmDir: npmRoot,
+        allowMissing: true,
+      })) ||
       isPluginNpmProjectDir({
         packageName: info.packageName,
         projectDir: info.projectRoot,
@@ -44,7 +49,8 @@ export function listManagedPluginNpmRootsForInstallRecords(params: {
     }
     const packageDir = resolveUserPath(record.installPath, params.env);
     const info = resolveManagedPluginNpmPackage(npmRoot, packageDir);
-    if (info) {
+    // An absent package alone must not select the entire shared legacy root.
+    if (info && (path.relative(npmRoot, info.projectRoot) !== "" || existsSync(packageDir))) {
       roots.add(info.projectRoot);
     }
   }

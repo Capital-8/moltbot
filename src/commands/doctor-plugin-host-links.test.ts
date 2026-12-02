@@ -149,23 +149,45 @@ it("audits and repairs only the selected managed npm generations", async () => {
   }
 });
 
-it("reports a missing managed package manifest before inferring a plugin ID", async () => {
+it("reports missing managed files before inferring a plugin ID and preserves the resolved npm version", async () => {
   const stateDir = tempDirs.make("openclaw-host-missing-manifest-");
-  const packageDir = path.join(stateDir, "npm", "node_modules", "@openclaw", "brave-plugin");
+  const name = "@openclaw/brave-plugin";
+  const project = resolvePluginNpmGenerationProjectDir({
+    npmDir: path.join(stateDir, "npm"),
+    packageName: name,
+    generationKey: "active",
+  });
+  const packageDir = path.join(project, "node_modules", name);
   makePlugin({ stateDir, packageDir, pluginId: "brave" });
+  writeJson(project, { private: true, dependencies: { [name]: "2026.11.11" } });
   fs.unlinkSync(path.join(packageDir, "package.json"));
   fs.unlinkSync(path.join(packageDir, "openclaw.plugin.json"));
   fs.mkdirSync(path.join(stateDir, "extensions"));
 
-  await maybeRepairPluginOpenClawHostLinks({
-    ...doctorParams(stateDir, true),
-    installRecords: {
-      brave: { source: "npm", installPath: packageDir, spec: "@openclaw/brave-plugin@2026.11.11" },
-    },
-  });
-
+  const repair = () =>
+    maybeRepairPluginOpenClawHostLinks({
+      ...doctorParams(stateDir, true),
+      installRecords: {
+        brave: {
+          source: "npm",
+          installPath: packageDir,
+          spec: name + "@latest",
+          resolvedSpec: name + "@2026.11.11",
+        },
+      },
+    });
+  const recovery =
+    "Run `openclaw plugins install npm:@openclaw/brave-plugin@2026.11.11 --force` to reinstall it.";
+  await repair();
   expect(note).toHaveBeenCalledExactlyOnceWith(
-    "OpenClaw host peer link warnings:\n- Managed npm package @openclaw/brave-plugin is missing package.json. Run `openclaw plugins install npm:@openclaw/brave-plugin@2026.11.11 --force` to reinstall it.",
+    `OpenClaw host peer link warnings:\n- Managed npm package ${name} is missing package.json. ${recovery}`,
+    "Plugin registry",
+  );
+  vi.mocked(note).mockClear();
+  fs.rmSync(packageDir, { recursive: true });
+  await repair();
+  expect(note).toHaveBeenCalledExactlyOnceWith(
+    `OpenClaw host peer link warnings:\n- The install directory for managed npm package ${name} is missing. ${recovery}`,
     "Plugin registry",
   );
 });

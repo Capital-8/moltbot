@@ -663,6 +663,18 @@ describe("plugin peer links", () => {
       await reconcileRegisteredOpenClawHostLinks({ ...registered, logger: { warn } });
       expect(warn).not.toHaveBeenCalled();
 
+      fs.mkdirSync(extensionsDir);
+      await reconcileRegisteredOpenClawHostLinks({
+        ...registered,
+        installRecords: {
+          other: { source: "npm", installPath: packageDir, resolvedName: "peer-plugin" },
+        },
+        logger: { warn },
+      });
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "Skipped registered plugin other: resolves to another plugin.",
+      );
+      fs.rmdirSync(extensionsDir);
       fs.symlinkSync(path.dirname(packageDir), extensionsDir, "dir");
       writeJson(path.join(packageDir, "package.json"), {
         name: "email",
