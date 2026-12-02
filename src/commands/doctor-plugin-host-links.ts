@@ -170,7 +170,8 @@ export async function maybeRepairPluginOpenClawHostLinks(
   const warnings: string[] = [];
   const logger = {
     info() {},
-    warn: (message: string) => warnings.push(`- ${message}`),
+    warn: (message: string) =>
+      warnings.push(`- ${message.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}`),
   };
   const repair = await repairInstalledOpenClawHostLinks({
     managedNpmRoots: npmRoots,

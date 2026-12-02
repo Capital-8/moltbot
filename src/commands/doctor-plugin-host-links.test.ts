@@ -154,6 +154,25 @@ it("audits and repairs only the selected managed npm generations", async () => {
   }
 });
 
+it("keeps recorded and installed npm names on the same warning line", async () => {
+  const stateDir = tempDirs.make("openclaw-host-link-warning-");
+  const packageDir = path.join(stateDir, "npm", "node_modules", "example");
+  makePlugin({ stateDir, packageDir, pluginId: "example" });
+  writeJson(packageDir, { name: "actual\u2028name" });
+  await maybeRepairPluginOpenClawHostLinks({
+    ...doctorParams(stateDir, true),
+    installRecords: {
+      example: { source: "npm", installPath: packageDir, resolvedName: "saved\u2029name" },
+    },
+  });
+  expect(note).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining(
+      "npm package saved\\u2029name. The installed package is actual\\u2028name.",
+    ),
+    "Plugin registry",
+  );
+});
+
 it.each(["isolated", "legacy"])(
   "reports missing managed files before inferring a plugin ID and preserves the installed version (%s)",
   async (layout) => {
