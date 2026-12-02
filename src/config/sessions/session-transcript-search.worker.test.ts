@@ -573,11 +573,11 @@ it("keeps a lean lane's read open while an idle sibling lane of the shared host 
           timeoutMs: 20_000,
           onRequest: async (value: unknown) => {
             if (!Array.isArray(value)) {
-              return { input: false };
+              return { input: false, timeoutMs: 20_000 };
             }
             entered.resolve();
             await release.promise;
-            return { input: value.map(() => true) };
+            return { input: value.map(() => true), timeoutMs: 20_000 };
           },
         },
       );
