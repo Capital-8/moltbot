@@ -27,6 +27,7 @@ import { resolveManagedPluginNpmPackage } from "./installed-plugin-npm-roots.js"
 import { loadPluginManifest } from "./manifest.js";
 import { listNpmPackageDirs } from "./npm-package-dirs.js";
 import { safeRealpathSync } from "./path-safety.js";
+import { createPluginCache, withPluginCache } from "./plugin-cache.js";
 import {
   linkOpenClawPeerDependency,
   readSafePackageManifest,
@@ -199,16 +200,18 @@ function warnForMismatchedNpmRecords(
   logger: PluginPeerLinkLogger,
 ): void {
   const packageName = typeof manifest.name === "string" ? manifest.name.trim() : "";
-  const pluginManifest = loadPluginManifest(packageDir);
+  // A missing or replaced manifest must not inherit the previous package's cached ID.
+  const pluginManifest = withPluginCache(createPluginCache(), () => loadPluginManifest(packageDir));
   const manifestPluginId = pluginManifest.ok ? pluginManifest.manifest.id : undefined;
   for (const [pluginId, record] of records) {
     const recordedName =
       record.resolvedName ?? parseRegistryNpmSpec(record.resolvedSpec ?? record.spec ?? "")?.name;
-    if (
-      (packageName && recordedName && recordedName !== packageName) ||
-      (manifestPluginId && manifestPluginId !== pluginId)
-    ) {
+    if (manifestPluginId && manifestPluginId !== pluginId) {
       logger.warn?.(`Skipped registered plugin ${pluginId}: resolves to another plugin.`);
+    } else if (packageName && recordedName && recordedName !== packageName) {
+      logger.warn?.(
+        `The install record for ${pluginId} names npm package ${recordedName}. The installed package is ${packageName}. Check which npm package should supply this plugin.`,
+      );
     }
   }
 }

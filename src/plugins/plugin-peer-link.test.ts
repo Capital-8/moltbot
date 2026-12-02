@@ -671,12 +671,20 @@ describe("plugin peer links", () => {
       };
       await reconcileRegisteredOpenClawHostLinks({
         ...registered,
-        installRecords: otherRecord,
+        installRecords: {
+          ...otherRecord,
+          "peer-plugin": {
+            source: "npm",
+            installPath: packageDir,
+            spec: "@old/peer-plugin@latest",
+          },
+        },
         logger: { warn },
       });
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
         "Skipped registered plugin other: resolves to another plugin.",
-      );
+        "The install record for peer-plugin names npm package @old/peer-plugin. The installed package is peer-plugin. Check which npm package should supply this plugin.",
+      ]);
       fs.unlinkSync(manifestFile);
       warn.mockClear();
       await reconcileRegisteredOpenClawHostLinks({
