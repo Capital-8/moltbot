@@ -295,6 +295,7 @@ extension OpenClawChatView {
                 .padding(.top, Layout.stackSpacing)
             if self.showsComposer {
                 ChatActivityDock(self.viewModel, self.composerAccessory, column, self.$dismissedProgressCards)
+                ChatReplyPill(viewModel: self.viewModel).chatColumn(column)
                 let inset = OpenClawChatComposer.surfaceInset(style: self.style, chrome: self.composerChrome)
                 self.composer
                     .chatBehaviorProbe(.composer)
@@ -1606,7 +1607,8 @@ extension OpenClawChatView {
                 self.viewModel.setReplyTarget(
                     messageID: message.id,
                     text: text,
-                    senderLabel: self.replySenderLabel(forRole: role))
+                    senderLabel: message.chatSender?.name ?? self.replySenderLabel(forRole: role),
+                    sourceMessageID: message.transcriptMessageID)
             } label: {
                 chatActionLabel(Text(String(localized: "Reply")), systemImage: "arrowshape.turn.up.left")
             }
