@@ -139,6 +139,7 @@ it("passes a verified Startup runtime repair to the installer and preserves laun
     stdout: "",
     stderr: "The system cannot find the file specified.",
   });
+  await fs.writeFile(f.sourcePath.replace(/\.cmd$/u, ".vbs"), 'WScript.Echo "Local launcher"');
   const install = vi.fn(async () => {});
   const service = createMockGatewayService({ readCommand: async () => command, install });
   const error = vi.fn();
@@ -159,11 +160,12 @@ it("passes a verified Startup runtime repair to the installer and preserves laun
     }),
   );
 
-  await fs.appendFile(entry, "echo Local startup note\r\n");
+  // Without a task user, the hidden plan overwrites the VBS beside gateway.cmd.
+  delete f.env.USERNAME;
   install.mockClear();
   await repair();
   expect(install).not.toHaveBeenCalled();
-  expect(error).toHaveBeenCalledWith(expect.stringContaining("StartupLauncher"));
+  expect(error).toHaveBeenCalledWith(expect.stringContaining("TaskLauncher"));
 });
 
 it.each(["migrated", "registration-rejected"])(

@@ -30,6 +30,7 @@ import {
 } from "./schtasks-state-probe.js";
 import { resolveWindowsServiceCommandProfile } from "./service-env-merge.js";
 import { ServiceInspectionError } from "./service-inspection-error.js";
+import { resolveTaskUser } from "./service-process-env.js";
 import type {
   GatewayServiceCommandConfig,
   GatewayServiceCommandSnapshot,
@@ -116,6 +117,13 @@ export function resolveTaskLauncherScriptPath(env: GatewayServiceEnv, scriptPath
   }
   const parsed = path.parse(scriptPath);
   return path.join(parsed.dir, `${parsed.name}.vbs`);
+}
+
+/** Selects the launcher that task installation will publish alongside its CMD script. */
+export function resolveTaskInstallLaunchPath(env: GatewayServiceEnv, scriptPath: string): string {
+  return env.OPENCLAW_SERVICE_KIND !== "node" && resolveTaskUser(env)
+    ? scriptPath
+    : resolveTaskLauncherScriptPath(env, scriptPath);
 }
 
 function assertStaticTaskPath(value: string): void {

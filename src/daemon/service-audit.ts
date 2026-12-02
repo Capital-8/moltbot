@@ -519,7 +519,12 @@ export async function auditGatewayServiceConfig(params: {
       );
     } else if (platform === "win32" && params.command) {
       if (params.command.startupEntryPaths?.length) {
-        await auditStartupEntryDefinition(params.env, params.command, definitionDrift);
+        await auditStartupEntryDefinition(
+          params.env,
+          params.command,
+          definitionDrift,
+          params.expectedCommand,
+        );
       } else {
         await auditScheduledTaskDefinition(
           params.env,

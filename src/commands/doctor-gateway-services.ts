@@ -276,6 +276,8 @@ export async function maybeRepairGatewayServiceConfig(
     !process.env.OPENCLAW_GATEWAY_PORT?.trim()
       ? (parseTcpPortFromArgs(command.programArguments) ?? port)
       : port;
+  const auditInstallDefinition =
+    installationDrift !== undefined || Boolean(command.startupEntryPaths?.length);
   const audit = await auditGatewayServiceConfig({
     platform,
     env: process.env,
@@ -287,7 +289,7 @@ export async function maybeRepairGatewayServiceConfig(
     expectedServicePath: expectedPlan.environment.PATH,
     expectedDurableEnvironment: expectedPlan.environment,
     expectedPort: repairPort,
-    ...(installationDrift ? { expectedCommand: expectedPlan } : {}),
+    ...(auditInstallDefinition ? { expectedCommand: expectedPlan } : {}),
   });
   auditUi.reportServiceDefinitionDrift(audit);
   if (audit.runtimeNote) {
@@ -395,7 +397,7 @@ export async function maybeRepairGatewayServiceConfig(
 
   const needsAggressive =
     audit.issues.some((issue) => issue.level === "aggressive") ||
-    (installationDrift !== undefined &&
+    (auditInstallDefinition &&
       (audit.definitionDriftError !== undefined ||
         audit.definitionDrift?.some((finding) => finding.kind === "unknown-edit") === true));
 

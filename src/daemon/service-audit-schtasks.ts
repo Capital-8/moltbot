@@ -19,6 +19,7 @@ import {
   resolveStartupEntryPaths,
   resolveTaskScriptPath,
   resolveTaskLauncherScriptPath,
+  resolveTaskInstallLaunchPath,
 } from "./schtasks-layout.js";
 import { buildScheduledTaskXml } from "./schtasks-xml.js";
 import {
@@ -93,12 +94,22 @@ async function matchesGeneratedTaskScript(
   return normalize(await readWindowsScript(sourcePath)) === normalize(buildTaskScript(command));
 }
 
-function matchesHiddenLauncher(
-  text: string,
+async function matchesInstalledHiddenLauncher(
+  file: string,
   scriptPath: string,
   env: GatewayServiceEnv,
   taskSupervisor: boolean,
-): boolean {
+  required: boolean,
+): Promise<boolean> {
+  const text = await readWindowsScript(file).catch((error: unknown) => {
+    if (!required && hasErrnoCode(error, "ENOENT")) {
+      return undefined;
+    }
+    throw error;
+  });
+  if (text === undefined) {
+    return true;
+  }
   const quoted = scriptPath.replaceAll('"', '""');
   const candidates = [
     `CreateObject("WScript.Shell").Run """${quoted}""", 0, False`,
@@ -115,6 +126,7 @@ export async function auditStartupEntryDefinition(
   env: GatewayServiceEnv,
   command: GatewayServiceCommandConfig,
   findings: ServiceDefinitionDrift[],
+  expectedCommand?: GatewayServiceExpectedCommand,
 ): Promise<void> {
   const scriptPath = command.sourcePath;
   if (
@@ -140,28 +152,32 @@ export async function auditStartupEntryDefinition(
       kind: "unknown-edit",
       key,
       sourcePath,
-      reason: "Startup file differs from the installer.",
-      message: `Windows login item ${key} contains unrecognized content.`,
+      reason: "Service file differs from the installer.",
+      message: `Windows Gateway service file ${key} contains unrecognized content.`,
     });
   };
   if (!(await matchesGeneratedTaskScript(scriptPath, command, env))) {
     unknown(scriptPath, "TaskScript");
   }
+  const taskSupervisor = command.environment?.OPENCLAW_SERVICE_KIND === "gateway";
+  if (expectedCommand) {
+    const taskEnv = { ...env, ...expectedCommand.environment };
+    const plannedScript = resolveTaskScriptPath(taskEnv);
+    const launcher = resolveTaskInstallLaunchPath(taskEnv, plannedScript);
+    if (
+      launcher !== plannedScript &&
+      !(await matchesInstalledHiddenLauncher(launcher, plannedScript, env, taskSupervisor, false))
+    ) {
+      unknown(launcher, "TaskLauncher");
+    }
+  }
   for (const file of command.startupEntryPaths) {
-    const installed = await readWindowsScript(file);
     if (/\.vbs$/iu.test(file)) {
-      if (
-        !matchesHiddenLauncher(
-          installed,
-          scriptPath,
-          env,
-          command.environment?.OPENCLAW_SERVICE_KIND === "gateway",
-        )
-      ) {
+      if (!(await matchesInstalledHiddenLauncher(file, scriptPath, env, taskSupervisor, true))) {
         unknown(file, "StartupLauncher");
       }
     } else {
-      const actual = scriptBody(installed, env);
+      const actual = scriptBody(await readWindowsScript(file), env);
       // April's installer invoked cmd.exe by name in the Startup folder.
       const legacy = `@echo off\nstart "" /min cmd.exe /d /c ${quoteCmdScriptArg(scriptPath)}`;
       if (
@@ -448,28 +464,18 @@ export async function auditScheduledTaskDefinition(
       unknown("TaskScript", "The generated task script contains unrecognized behavior.");
     }
     if (
-      hiddenSelected ||
-      ((!taskUser || env.OPENCLAW_SERVICE_KIND === "node") &&
-        resolveTaskLauncherScriptPath({ ...env, ...expectedCommand.environment }, sourcePath) !==
-          sourcePath)
+      (hiddenSelected ||
+        resolveTaskInstallLaunchPath({ ...env, ...expectedCommand.environment }, sourcePath) !==
+          sourcePath) &&
+      !(await matchesInstalledHiddenLauncher(
+        hiddenPath,
+        sourcePath,
+        env,
+        command?.environment?.OPENCLAW_SERVICE_KIND === "gateway",
+        hiddenSelected,
+      ))
     ) {
-      const installedLauncher = await readWindowsScript(hiddenPath).catch((error: unknown) => {
-        if (!hiddenSelected && hasErrnoCode(error, "ENOENT")) {
-          return undefined;
-        }
-        throw error;
-      });
-      if (
-        installedLauncher !== undefined &&
-        !matchesHiddenLauncher(
-          installedLauncher,
-          sourcePath,
-          env,
-          command?.environment?.OPENCLAW_SERVICE_KIND === "gateway",
-        )
-      ) {
-        unknown("TaskLauncher", "The generated task launcher contains unrecognized behavior.");
-      }
+      unknown("TaskLauncher", "The generated task launcher contains unrecognized behavior.");
     }
   }
   return xml;

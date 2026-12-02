@@ -31,7 +31,7 @@ import {
   quoteSchtasksArg,
   readScheduledTaskCommand,
   resolveStartupEntryPath,
-  resolveTaskLauncherScriptPath,
+  resolveTaskInstallLaunchPath,
   resolveTaskName,
   resolveTaskScriptPath,
   shouldFallbackToStartupEntry,
@@ -137,10 +137,7 @@ async function writeScheduledTaskScript(
 ) {
   const taskEnv = resolveScheduledTaskRenderEnv(env, environment);
   const scriptPath = resolveTaskScriptPath(taskEnv);
-  const taskLaunchPath =
-    taskEnv.OPENCLAW_SERVICE_KIND !== "node" && resolveTaskUser(taskEnv)
-      ? scriptPath
-      : resolveTaskLauncherScriptPath(taskEnv, scriptPath);
+  const taskLaunchPath = resolveTaskInstallLaunchPath(taskEnv, scriptPath);
   const taskDescription = resolveGatewayServiceDescription({
     env: taskEnv,
     description,
