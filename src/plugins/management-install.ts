@@ -322,6 +322,27 @@ export async function installManagedPluginSource(
         prepareSettlement,
       );
     }
+    if (
+      request.source === "npm" &&
+      request.mode === "update" &&
+      params.enable === false &&
+      !request.pin &&
+      !request.recordSpec
+    ) {
+      const { resolveIncompleteNpmReinstall } = await import("./npm-reinstall-spec.js");
+      const recovery = await resolveIncompleteNpmReinstall(
+        request.spec,
+        params.env,
+        request.expectedPluginId,
+      );
+      if (recovery) {
+        return await installResolvedManagedPluginSource(
+          { ...params, request: { ...request, ...recovery } },
+          assertCurrent,
+          prepareSettlement,
+        );
+      }
+    }
     let specs: Awaited<ReturnType<typeof resolveOfficialManagedInstallSpec>>;
     try {
       specs = await resolveOfficialManagedInstallSpec({
@@ -507,14 +528,6 @@ async function installResolvedManagedPluginSource(
       ...params,
       snapshot: completed.snapshot ?? params.snapshot,
       pluginId: installed.pluginId,
-      npmReinstallSpec:
-        request.source === "npm" &&
-        request.mode === "update" &&
-        params.enable === false &&
-        !request.pin &&
-        !request.recordSpec
-          ? request.spec
-          : undefined,
       install: capabilityConsent
         ? capabilityConsent.applyAcceptedSurface(installed.pluginId, completed.install(installed))
         : completed.install(installed),

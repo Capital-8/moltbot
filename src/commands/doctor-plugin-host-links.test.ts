@@ -203,7 +203,7 @@ it.each(["isolated", "legacy"])(
             source: "npm",
             installPath: packageDir,
             spec: name + "@latest",
-            version: "2026.11.11",
+            ...(layout === "legacy" ? {} : { version: "2026.11.11" }),
           },
         },
       });

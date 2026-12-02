@@ -1,50 +1,90 @@
+import path from "node:path";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
+import { resolveUserPath } from "../infra/home-dir.js";
 import { isExactSemverVersion, parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
+import { pathMayExistSync } from "../infra/path-existence.js";
+import { resolveDefaultPluginNpmDir } from "./install-paths.js";
+import { resolveManagedPluginNpmPackage } from "./installed-plugin-npm-roots.js";
+import { readSafePackageManifest } from "./plugin-peer-link-target.js";
 
-/** The artifact to restore may be exact even when the recorded update selector floats. */
-export function resolveNpmReinstallSpec(record: PluginInstallRecord, packageName: string) {
+/** Resolve an exact artifact from the ledger or the owning managed project's dependency. */
+export async function resolveNpmReinstallSpec(
+  record: PluginInstallRecord,
+  packageName: string,
+  projectRoot: string,
+  projectDependency?: unknown,
+): Promise<string | undefined> {
   const resolved = parseRegistryNpmSpec(record.resolvedSpec ?? "");
-  const requested = parseRegistryNpmSpec(record.spec ?? "");
-  const recordedName = record.resolvedName || resolved?.name || requested?.name;
-  const version =
-    recordedName === packageName
-      ? [record.resolvedVersion, record.version].find(
-          (value) => value && isExactSemverVersion(value),
-        )
-      : undefined;
-  const exactVersion = version
-    ? parseRegistryNpmSpec(`${packageName}@${version.trim()}`)
-    : undefined;
-  return [
-    resolved?.selectorKind === "exact-version" ? resolved : undefined,
-    exactVersion,
-    requested,
-    resolved,
-  ].find((candidate) => candidate?.name === packageName)?.raw;
+  if (resolved?.name === packageName && resolved.selectorKind === "exact-version") {
+    return resolved.raw;
+  }
+  const saved = parseRegistryNpmSpec(record.spec ?? "");
+  const recordedName = record.resolvedName || resolved?.name || saved?.name;
+  if (recordedName === packageName) {
+    const version = [record.resolvedVersion, record.version].find(
+      (v) => v && isExactSemverVersion(v),
+    );
+    if (version) {
+      return parseRegistryNpmSpec(`${packageName}@${version.trim()}`)?.raw;
+    }
+    if (saved?.name === packageName && saved.selectorKind === "exact-version") {
+      return saved.raw;
+    }
+  }
+  const dependency =
+    projectDependency ??
+    asOptionalRecord(
+      (await readSafePackageManifest(projectRoot).catch(() => null))?.dependencies,
+    )?.[packageName];
+  if (typeof dependency === "string" && isExactSemverVersion(dependency)) {
+    const spec = parseRegistryNpmSpec(`${packageName}@${dependency.trim()}`);
+    return spec?.selectorKind === "exact-version" ? spec.raw : undefined;
+  }
+  return undefined;
 }
 
-/** Keep update intent only for a policy-preserving reinstall of the same npm release. */
-export function retainedNpmReinstallSelector(
-  previous: PluginInstallRecord | undefined,
-  installed: PluginInstallRecord,
-  reinstallSpec: string | undefined,
-): string | undefined {
-  if (!reinstallSpec || previous?.source !== "npm" || installed.source !== "npm") {
+/** Capture the saved selector before the installer replaces a missing payload. */
+export async function resolveIncompleteNpmReinstall(
+  spec: string,
+  env: NodeJS.ProcessEnv | undefined,
+  expectedPluginId?: string,
+): Promise<{ recordSpec: string; expectedPluginId: string } | undefined> {
+  const target = parseRegistryNpmSpec(spec);
+  if (target?.selectorKind !== "exact-version") {
     return undefined;
   }
-  const target = parseRegistryNpmSpec(reinstallSpec);
-  const saved = parseRegistryNpmSpec(previous.spec ?? "");
+  const { readPersistedInstalledPluginIndexInstallRecordsAsync } =
+    await import("./installed-plugin-index-records.js");
+  const records = await readPersistedInstalledPluginIndexInstallRecordsAsync({ env });
+  const matches = Object.entries(records ?? {}).filter(
+    ([, record]) =>
+      record.source === "npm" && parseRegistryNpmSpec(record.spec ?? "")?.name === target.name,
+  );
+  const match = matches.length === 1 ? matches[0] : undefined;
+  if (!match) {
+    return undefined;
+  }
+  const [pluginId, record] = match;
   if (
-    target?.selectorKind === "exact-version" &&
-    saved?.name === target.name &&
-    saved.selectorKind !== "exact-version" &&
-    (!previous.resolvedName || previous.resolvedName === target.name) &&
-    (!installed.resolvedName || installed.resolvedName === target.name) &&
-    (installed.resolvedVersion ?? installed.version)?.replace(/^v/u, "") ===
-      target.selector?.replace(/^v/u, "") &&
-    resolveNpmReinstallSpec(previous, target.name) === target.raw
+    (expectedPluginId && expectedPluginId !== pluginId) ||
+    !record.spec ||
+    parseRegistryNpmSpec(record.spec)?.selectorKind === "exact-version" ||
+    !record.installPath ||
+    (record.resolvedName && record.resolvedName !== target.name)
   ) {
-    return saved.raw;
+    return undefined;
+  }
+  const packageDir = resolveUserPath(record.installPath, env);
+  const managed = resolveManagedPluginNpmPackage(resolveDefaultPluginNpmDir(env), packageDir);
+  if (
+    managed?.packageName !== target.name ||
+    pathMayExistSync(path.join(packageDir, "package.json"))
+  ) {
+    return undefined;
+  }
+  if ((await resolveNpmReinstallSpec(record, target.name, managed.projectRoot)) === target.raw) {
+    return { recordSpec: record.spec, expectedPluginId: pluginId };
   }
   return undefined;
 }

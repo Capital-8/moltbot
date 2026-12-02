@@ -1,0 +1,31 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
+import { resolveIncompleteNpmReinstall } from "./npm-reinstall-spec.js";
+import { seedInstalledPluginIndex } from "./test-helpers/installed-plugin-index.js";
+
+const temps = useAutoCleanupTempDirTracker(afterEach);
+
+it("restores the saved selector only for the exact version of a missing managed install", async () => {
+  const stateDir = temps.make("openclaw-npm-reinstall-");
+  const project = path.join(stateDir, "npm");
+  const installPath = path.join(project, "node_modules", "demo");
+  const env = { ...process.env, OPENCLAW_STATE_DIR: stateDir };
+  fs.mkdirSync(installPath, { recursive: true });
+  fs.writeFileSync(
+    path.join(project, "package.json"),
+    JSON.stringify({ dependencies: { demo: "1.2.3" } }),
+  );
+  await seedInstalledPluginIndex(
+    { demo: { source: "npm", spec: "demo@latest", installPath } },
+    { stateDir, candidates: [] },
+  );
+  expect(await resolveIncompleteNpmReinstall("demo@1.2.3", env)).toEqual({
+    recordSpec: "demo@latest",
+    expectedPluginId: "demo",
+  });
+  expect(await resolveIncompleteNpmReinstall("demo@1.2.4", env)).toBeUndefined();
+  fs.writeFileSync(path.join(installPath, "package.json"), '{"name":"demo","version":"1.2.3"}');
+  expect(await resolveIncompleteNpmReinstall("demo@1.2.3", env)).toBeUndefined();
+});

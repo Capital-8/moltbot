@@ -170,21 +170,31 @@ function groupNpmInstallRecordsByPath(
   return recordsByPath;
 }
 
-function warnMissingManagedNpmPackage(
+async function warnMissingManagedNpmPackage(
   message: string,
   group: ManagedNpmRegistrations,
   logger: PluginPeerLinkLogger,
   env?: NodeJS.ProcessEnv,
+  projectDependency?: unknown,
 ) {
   const record = group.records.length === 1 ? group.records[0]?.[1] : undefined;
-  const spec = record && resolveNpmReinstallSpec(record, group.packageName);
+  const spec =
+    record &&
+    (await resolveNpmReinstallSpec(
+      record,
+      group.packageName,
+      group.projectRoot,
+      projectDependency,
+    ));
   if (spec) {
     logger.warn?.(
       message,
       formatCliCommand(`openclaw plugins install npm:${spec} --force --no-enable`, env),
     );
   } else {
-    logger.warn?.(`${message} Reinstall it from its original npm spec.`);
+    logger.warn?.(
+      `${message} Could not verify the exact version to reinstall. Check the original npm install record.`,
+    );
   }
 }
 
@@ -579,11 +589,12 @@ export async function repairInstalledOpenClawHostLinks(
       const project = await readSafePackageManifest(group.projectRoot).catch(() => null);
       const dependencies = asOptionalRecord(project?.dependencies);
       if (dependencies && Object.hasOwn(dependencies, group.packageName)) {
-        warnMissingManagedNpmPackage(
+        await warnMissingManagedNpmPackage(
           terminalText`The install directory for managed npm package ${group.packageName} is missing.`,
           group,
           params.logger,
           params.env,
+          dependencies[group.packageName],
         );
       }
     }
@@ -622,7 +633,7 @@ async function relinkManagedNpmRoot(
     if (group) {
       group.inspected = true;
       if (manifest === null) {
-        warnMissingManagedNpmPackage(
+        await warnMissingManagedNpmPackage(
           terminalText`Managed npm package ${group.packageName} is missing package.json.`,
           group,
           params.logger,

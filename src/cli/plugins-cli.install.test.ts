@@ -883,15 +883,6 @@ describe("plugins cli install", () => {
     },
   );
 
-  it("keeps the saved npm tag on a policy-preserving reinstall unless explicitly pinned", async () => {
-    primeNpmInstall();
-    await installAcknowledged("npm:demo@latest", "--no-enable");
-    await installAcknowledged("npm:demo@1.2.3", "--no-enable");
-    expect((await loadInstalledPluginIndexInstallRecords()).demo?.spec).toBe("demo@latest");
-    await installAcknowledged("npm:demo@1.2.3", "--no-enable", "--pin");
-    expect((await loadInstalledPluginIndexInstallRecords()).demo?.spec).toBe("demo@1.2.3");
-  });
-
   it("preserves plugin policy when installing a bundled plugin with --no-enable", async () => {
     const pluginId = "demo";
     const targetDir = installedPluginRoot(resolveStateDir(), pluginId);
