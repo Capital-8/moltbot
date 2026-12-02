@@ -507,6 +507,14 @@ async function installResolvedManagedPluginSource(
       ...params,
       snapshot: completed.snapshot ?? params.snapshot,
       pluginId: installed.pluginId,
+      npmReinstallSpec:
+        request.source === "npm" &&
+        request.mode === "update" &&
+        params.enable === false &&
+        !request.pin &&
+        !request.recordSpec
+          ? request.spec
+          : undefined,
       install: capabilityConsent
         ? capabilityConsent.applyAcceptedSurface(installed.pluginId, completed.install(installed))
         : completed.install(installed),

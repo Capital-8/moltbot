@@ -8,7 +8,7 @@ import { sameFsObject } from "../infra/path-case.js";
 
 export type PluginPeerLinkLogger = {
   info?: (message: string) => void;
-  warn?: (message: string) => void;
+  warn?: (message: string, reinstallCommand?: string) => void;
 };
 
 type OpenClawPeerLinkResult = "linked" | "skipped" | "unchanged";

@@ -43,6 +43,7 @@ import {
   resolvePluginManifestInstallOwner,
 } from "./manifest-install-owner.js";
 import { loadPluginManifestRegistryCore } from "./manifest-registry.js";
+import { retainedNpmReinstallSelector } from "./npm-reinstall-spec.js";
 import { safeRealpathSync } from "./path-safety.js";
 import { createPluginCache, withPluginCache } from "./plugin-cache.js";
 import { resolvePluginConfigEnablement } from "./plugin-config-enablement.js";
@@ -205,6 +206,7 @@ type PluginInstallPersistenceParams = {
   pluginId: string;
   install: Omit<PluginInstallUpdate, "pluginId">;
   enable?: boolean;
+  npmReinstallSpec?: string;
   replaceUninstallMarker?: boolean;
   invalidateRuntimeCache?: boolean;
   successMessage?: string;
@@ -266,9 +268,15 @@ async function persistPluginInstallOwned(
         previousInstall,
         nextInstall: params.install,
       });
+      const savedSelector = retainedNpmReinstallSelector(
+        previousInstall,
+        params.install,
+        params.npmReinstallSpec,
+      );
       const nextInstallRecords = recordPluginInstallInRecords(installRecords, {
         pluginId: params.pluginId,
         ...params.install,
+        ...(savedSelector ? { spec: savedSelector } : {}),
       });
       let reconciledConfig = reconcileNpmPluginLoadPath({
         config: params.snapshot.config,

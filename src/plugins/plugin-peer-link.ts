@@ -13,7 +13,7 @@ import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolveServingGitReleasePrefix } from "../infra/git-release-paths.js";
 import { resolveUserPath } from "../infra/home-dir.js";
-import { isExactSemverVersion, parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
+import { parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 import { sameFsObject } from "../infra/path-case.js";
 import { pathMayExistSync, safeStat } from "../infra/path-existence.js";
@@ -27,6 +27,7 @@ import type { InstalledPluginIndexStoreOptions } from "./installed-plugin-index-
 import { resolveManagedPluginNpmPackage } from "./installed-plugin-npm-roots.js";
 import { loadPluginManifest } from "./manifest.js";
 import { listNpmPackageDirs } from "./npm-package-dirs.js";
+import { resolveNpmReinstallSpec } from "./npm-reinstall-spec.js";
 import { safeRealpathSync } from "./path-safety.js";
 import { createPluginCache, withPluginCache } from "./plugin-cache.js";
 import {
@@ -169,29 +170,22 @@ function groupNpmInstallRecordsByPath(
   return recordsByPath;
 }
 
-function npmReinstallHint(group: ManagedNpmRegistrations, env?: NodeJS.ProcessEnv): string {
+function warnMissingManagedNpmPackage(
+  message: string,
+  group: ManagedNpmRegistrations,
+  logger: PluginPeerLinkLogger,
+  env?: NodeJS.ProcessEnv,
+) {
   const record = group.records.length === 1 ? group.records[0]?.[1] : undefined;
-  const resolved = record?.resolvedSpec && parseRegistryNpmSpec(record.resolvedSpec);
-  const requested = record?.spec && parseRegistryNpmSpec(record.spec);
-  const packageName =
-    record?.resolvedName || (resolved && resolved.name) || (requested && requested.name);
-  const version =
-    packageName === group.packageName
-      ? [record?.resolvedVersion, record?.version].find(
-          (value) => value && isExactSemverVersion(value),
-        )
-      : undefined;
-  const exactVersion = version && parseRegistryNpmSpec(`${group.packageName}@${version.trim()}`);
-  const spec = [
-    resolved && resolved.selectorKind === "exact-version" ? resolved : undefined,
-    exactVersion,
-    resolved,
-    requested,
-  ].find((candidate) => candidate && candidate.name === group.packageName);
+  const spec = record && resolveNpmReinstallSpec(record, group.packageName);
   if (spec) {
-    return `Run \`${formatCliCommand(`openclaw plugins install npm:${spec.raw} --force`, env)}\` to reinstall it.`;
+    logger.warn?.(
+      message,
+      formatCliCommand(`openclaw plugins install npm:${spec} --force --no-enable`, env),
+    );
+  } else {
+    logger.warn?.(`${message} Reinstall it from its original npm spec.`);
   }
-  return "Reinstall it from its original npm spec.";
 }
 
 function warnForMismatchedNpmRecords(
@@ -585,8 +579,11 @@ export async function repairInstalledOpenClawHostLinks(
       const project = await readSafePackageManifest(group.projectRoot).catch(() => null);
       const dependencies = asOptionalRecord(project?.dependencies);
       if (dependencies && Object.hasOwn(dependencies, group.packageName)) {
-        params.logger.warn?.(
-          terminalText`The install directory for managed npm package ${group.packageName} is missing. ${npmReinstallHint(group, params.env)}`,
+        warnMissingManagedNpmPackage(
+          terminalText`The install directory for managed npm package ${group.packageName} is missing.`,
+          group,
+          params.logger,
+          params.env,
         );
       }
     }
@@ -625,8 +622,11 @@ async function relinkManagedNpmRoot(
     if (group) {
       group.inspected = true;
       if (manifest === null) {
-        params.logger.warn?.(
-          terminalText`Managed npm package ${group.packageName} is missing package.json. ${npmReinstallHint(group, params.env)}`,
+        warnMissingManagedNpmPackage(
+          terminalText`Managed npm package ${group.packageName} is missing package.json.`,
+          group,
+          params.logger,
+          params.env,
         );
       } else if (manifest) {
         warnForMismatchedNpmRecords(packageDir, manifest, group.records, params.logger);

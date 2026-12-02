@@ -360,7 +360,7 @@ resolved plugin origin. See
 [Configure plugin policy](/tools/plugin#configure-plugin-policy)
 and [Configuration reference](/gateway/config-extensions#plugins).
 
-Use `--pin` on npm installs to save the resolved exact spec (`name@version`) in the managed plugin index while keeping the default behavior unpinned.
+Use `--pin` on npm installs to save the resolved exact spec (`name@version`) in the managed plugin index while keeping the default behavior unpinned. When Doctor suggests reinstalling the recorded version with `--force --no-enable`, the install keeps the existing enablement policy and saved npm tag for future updates.
 </Note>
 
 ## Enable installed plugins

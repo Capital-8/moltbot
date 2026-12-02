@@ -1,6 +1,6 @@
 import path from "node:path";
 import { coerceErrorMessage as formatPackageReadFailure } from "@openclaw/normalization-core/error-coercion";
-import { note } from "../../packages/terminal-core/src/note.js";
+import { note, noteCommandBlock } from "../../packages/terminal-core/src/note.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { hasErrnoCode } from "../infra/errno.js";
@@ -168,10 +168,15 @@ export async function maybeRepairPluginOpenClawHostLinks(
   const npmRoots = resolveHostLinkNpmRoots(params, installRecords);
 
   const warnings: string[] = [];
+  const reinstallCommands = new Set<string>();
   const logger = {
     info() {},
-    warn: (message: string) =>
-      warnings.push(`- ${message.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}`),
+    warn: (message: string, reinstallCommand?: string) => {
+      warnings.push(`- ${message.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029")}`);
+      if (reinstallCommand) {
+        reinstallCommands.add(reinstallCommand);
+      }
+    },
   };
   const repair = await repairInstalledOpenClawHostLinks({
     managedNpmRoots: npmRoots,
@@ -202,6 +207,10 @@ export async function maybeRepairPluginOpenClawHostLinks(
   }
   if (warnings.length > 0) {
     note(["OpenClaw host peer link warnings:", ...warnings].join("\n"), "Plugin registry");
+  }
+
+  if (reinstallCommands.size > 0) {
+    noteCommandBlock([...reinstallCommands].join("\n"));
   }
 
   return repair.managedRepaired > 0 || repair.registeredRepaired > 0;
