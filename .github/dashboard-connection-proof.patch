@@ -1,0 +1,38 @@
+--- a/apps/ios/Tests/SettingsHubTests.swift
++++ b/apps/ios/Tests/SettingsHubTests.swift
+@@ -788,6 +788,7 @@
+                         expectedURL: pageURL,
+                         bodyMarker: bodyMarker,
+                         gateway: gateway,
++                        model: model,
+                         attachmentName: "settings-ingress-\(name)",
+                         deadline: deadline)
+                 } catch {
+@@ -837,6 +838,7 @@
+         expectedURL: URL,
+         bodyMarker: String,
+         gateway: NativeGatewayWebSocketFixture,
++        model: NodeAppModel,
+         attachmentName: String,
+         deadline: ContinuousClock.Instant) async throws
+     {
+@@ -875,6 +877,19 @@
+             else {
+                 throw URLError(.userAuthenticationRequired)
+             }
++            if attachmentName == "settings-ingress-desktop" {
++                let admitted = await model.operatorSession.currentRoute()
++                let original = try XCTUnwrap(admitted)
++                print("DASHBOARD_HOLD_BEGIN 70s")
++                try await Task.sleep(for: .seconds(70))
++                let current = await model.operatorSession.currentRoute()
++                if current == original {
++                    print("DASHBOARD_HOLD_END same-route")
++                } else {
++                    print("DASHBOARD_HOLD_END lost-route")
++                }
++                XCTAssertEqual(current, original, "Desktop lost its admitted operator connection during the hold")
++            }
+             let reply = try await webView.callAsyncJavaScript(
+                 """
+                 const reply = await window.webkit.messageHandlers.OpenClawNativeGatewayAuth.postMessage({

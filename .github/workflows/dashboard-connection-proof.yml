@@ -1,0 +1,80 @@
+name: Temporary iOS dashboard connection proof
+on:
+  push:
+    branches: [proof/ios-dashboard-heartbeat-211317]
+permissions:
+  contents: read
+jobs:
+  hold:
+    name: 70-second hold (${{ matrix.side }})
+    runs-on: xcode-27
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: main
+            revision: ed1b39fff285896f76ac9e9eb406dd5f04777b92
+          - side: head
+            revision: fe1cf636515ab4b2a63e0f1d8e981609185aaee2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: proof-input
+          sparse-checkout: .github/dashboard-connection-proof.patch
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify revision and apply identical XCTest instrumentation
+        env:
+          REVISION: ${{ matrix.revision }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          shasum -a 256 proof-input/.github/dashboard-connection-proof.patch
+          git apply proof-input/.github/dashboard-connection-proof.patch
+          test "$(git diff --name-only)" = apps/ios/Tests/SettingsHubTests.swift
+          rm -rf proof-input
+      - name: Select Xcode
+        run: |
+          source scripts/lib/swift-toolchain.sh
+          select_xcode_toolchain
+      - uses: ./.github/actions/setup-node-env
+        with:
+          install-bun: "false"
+          cache-mode: "off"
+      - name: Install build tools for the selected revision
+        run: |
+          set -euo pipefail
+          toolchain="$(awk -F '"' '/^channel =/ {print $2; exit}' apps/shared/OpenClawWatchRTC/rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal --component rust-src
+          ./scripts/install-xcodegen.sh "$RUNNER_TEMP/swift-tools"
+          ./scripts/install-swift-tools.sh "$RUNNER_TEMP/swift-tools"
+          echo "$RUNNER_TEMP/swift-tools" >> "$GITHUB_PATH"
+          printf 'ARCHS = %s\nCOMPILER_INDEX_STORE_ENABLE = NO\n' "$(uname -m)" > "$RUNNER_TEMP/arch.xcconfig"
+          echo "XCODE_XCCONFIG_FILE=$RUNNER_TEMP/arch.xcconfig" >> "$GITHUB_ENV"
+      - name: Run mounted Desktop hold exactly once
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          source scripts/lib/swift-toolchain.sh
+          IOS_SIM="$(select_ios_test_simulator)"
+          export IOS_SIM
+          rc=0
+          pnpm ios:test OpenClawTests/SettingsHubVisualProofTests/testIngressAuthorizedDashboardEntryPointsLoadTheSelectedGatewayPage || rc=$?
+          log=(apps/ios/build/TestResults/*.log)
+          test "${#log[@]}" -eq 1 && test -f "${log[0]}"
+          grep -E 'DASHBOARD_HOLD_|gateway tick missed; reconnecting|Test Case .*testIngressAuthorizedDashboardEntryPointsLoadTheSelectedGatewayPage.*(passed|failed)' "${log[0]}" | tail -20
+          grep -q 'DASHBOARD_HOLD_BEGIN 70s' "${log[0]}"
+          if [[ "$SIDE" == main ]]; then
+            test "$rc" -ne 0 && grep -q 'DASHBOARD_HOLD_END lost-route' "${log[0]}" && grep -q 'gateway tick missed; reconnecting' "${log[0]}" && grep -q 'XCTAssertEqual failed.*Desktop lost its admitted operator connection during the hold' "${log[0]}" || exit 1
+            echo 'CONTROL RED: original operator connection lost during 70-second Desktop hold' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            test "$rc" -eq 0 && grep -q 'DASHBOARD_HOLD_END same-route' "${log[0]}" || exit 1
+            echo 'HEAD GREEN: same operator connection survived 70 seconds; signed Desktop challenge and original XCTest passed' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
