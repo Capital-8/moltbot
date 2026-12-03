@@ -34,17 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: false
-          sparse-checkout: |
-            ui/src/e2e/route-asset-requests.e2e.test.ts
-            .github/renderer-trace.includes.json
-          sparse-checkout-cone-mode: false
-      - name: Stage the diagnostic inputs outside the checkout
-        run: |
-          cp ui/src/e2e/route-asset-requests.e2e.test.ts "$RUNNER_TEMP/probe.ts"
-          cp .github/renderer-trace.includes.json "$RUNNER_TEMP/ui-e2e-include.json"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
           ref: 617528217e44e88c5e9d164b8dc98913edf6d79e
           persist-credentials: false
       - name: Verify the original checkout and apply the request observer
@@ -52,7 +41,11 @@ jobs:
           test "$(git rev-parse HEAD)" = 617528217e44e88c5e9d164b8dc98913edf6d79e
           file=ui/src/e2e/route-asset-requests.e2e.test.ts
           printf '%s  %s\n' 0f7762818d6f21b018e2f799fb3956fe802b3de1b550e0dc7e581295137cbe0f "$file" | sha256sum -c -
-          cp "$RUNNER_TEMP/probe.ts" "$file"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git show "$GITHUB_SHA:$file" > "$file"
+          git show "$GITHUB_SHA:.github/renderer-trace.includes.json" > "$RUNNER_TEMP/ui-e2e-include.json"
+          test -f .github/actions/setup-node-env/action.yml
           echo "OPENCLAW_VITEST_INCLUDE_FILE=$RUNNER_TEMP/ui-e2e-include.json" >> "$GITHUB_ENV"
           echo "RENDERER_TRACE_DIR=$RUNNER_TEMP/renderer-trace" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-node-env
