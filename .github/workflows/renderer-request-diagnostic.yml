@@ -1,0 +1,76 @@
+name: Renderer request diagnostic
+on:
+  push:
+    branches: [diagnostics/skill-settings-renderer-7c8203]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        trial: [1, 2, 3, 4, 5, 6]
+    env:
+      OPENCLAW_UI_E2E_SKIP_REAL_GATEWAY: "1"
+      OPENCLAW_UI_E2E_SKIP_PRODUCTION_ARTIFACT: "1"
+      OPENCLAW_VITEST_MAX_WORKERS: "4"
+      VITEST_SHARD_INDEX: "1"
+      VITEST_SHARD_COUNT: "2"
+      OPENCLAW_UI_E2E_WEBKIT_FILES: |
+        ui/src/pages/workboard/workboard-native-bundle.e2e.test.ts
+        ui/src/e2e/chat-composer-picker-layout.e2e.test.ts
+        ui/src/e2e/chat-composer-native-selection.e2e.test.ts
+        ui/src/e2e/chat-mention-invite-editing.e2e.test.ts
+        ui/src/e2e/chat-mcp-app-fullscreen.e2e.test.ts
+        ui/src/e2e/tooltip-first-activation.e2e.test.ts
+        ui/src/e2e/overlay-menu-swap-webkit.e2e.test.ts
+        ui/src/e2e/logs-scroll.e2e.test.ts
+        ui/src/e2e/chat-history-reading-stability.e2e.test.ts
+        ui/src/e2e/chat-scroll-tool-rows.e2e.test.ts
+        ui/src/e2e/chat-loading-animation-retention.e2e.test.ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ui/src/e2e/route-asset-requests.e2e.test.ts
+            .github/renderer-trace.includes.json
+          sparse-checkout-cone-mode: false
+      - name: Stage the diagnostic inputs outside the checkout
+        run: |
+          cp ui/src/e2e/route-asset-requests.e2e.test.ts "$RUNNER_TEMP/probe.ts"
+          cp .github/renderer-trace.includes.json "$RUNNER_TEMP/ui-e2e-include.json"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 617528217e44e88c5e9d164b8dc98913edf6d79e
+          persist-credentials: false
+      - name: Verify the original checkout and apply the request observer
+        run: |
+          test "$(git rev-parse HEAD)" = 617528217e44e88c5e9d164b8dc98913edf6d79e
+          file=ui/src/e2e/route-asset-requests.e2e.test.ts
+          printf '%s  %s\n' 0f7762818d6f21b018e2f799fb3956fe802b3de1b550e0dc7e581295137cbe0f "$file" | sha256sum -c -
+          cp "$RUNNER_TEMP/probe.ts" "$file"
+          echo "OPENCLAW_VITEST_INCLUDE_FILE=$RUNNER_TEMP/ui-e2e-include.json" >> "$GITHUB_ENV"
+          echo "RENDERER_TRACE_DIR=$RUNNER_TEMP/renderer-trace" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-node-env
+        with:
+          node-version: "24.22.1"
+          cache-mode: restore
+          install-bun: "false"
+          dependency-cache: "false"
+          restore-test-caches: "true"
+      - uses: ./.github/actions/setup-playwright-chromium
+        with:
+          cache-mode: restore
+      - name: Run the original shard
+        run: node scripts/run-vitest.mjs run --config test/vitest/vitest.ui-e2e.config.ts --configLoader runner --maxWorkers 4 --shard 1/2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: renderer-trace-${{ matrix.trial }}
+          path: ${{ runner.temp }}/renderer-trace/
+          if-no-files-found: error
+          retention-days: 3
