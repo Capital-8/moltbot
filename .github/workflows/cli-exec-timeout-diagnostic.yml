@@ -1,0 +1,31 @@
+name: Temporary CLI exec timing
+on:
+  push:
+    branches: [diag/cli-exec-timeout-s1487fb43]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-env
+        with:
+          cache-mode: restore
+          node-version: "24.22.1"
+      - name: Prepare the built CLI once
+        run: node scripts/prepare-vitest-runtime.mjs --with-ai-package
+      - name: Observe up to three cold CLI processes, stopping at first failure
+        env:
+          OPENCLAW_E2E_USE_PREBUILT_DIST: '1'
+          OPENCLAW_E2E_VERBOSE: '1'
+          OPENCLAW_E2E_WORKERS: '2'
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Attempt $attempt at $(date -u +%FT%TZ) on $(git rev-parse HEAD)"
+            node scripts/run-vitest.mjs run --config test/vitest/vitest.e2e.config.ts src/commands/agent-exec-plugin.e2e.test.ts test/pr126853-heartbeat-visible-lane-proof.e2e.test.ts -t 'reclaims CLI transport descendants|starts a visible turn while an independent heartbeat is held'
+          done

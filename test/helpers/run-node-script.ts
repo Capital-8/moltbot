@@ -1,5 +1,8 @@
 import type { ChildProcess } from "node:child_process";
-import { runManagedCommand } from "../../scripts/lib/managed-child-process.mts";
+import {
+  type ManagedCommandTimeoutObservation,
+  runManagedCommand,
+} from "../../scripts/lib/managed-child-process.mts";
 import {
   resolveRuntimeWorkerArgv,
   resolveRuntimeWorkerUrl,
@@ -18,6 +21,7 @@ export async function runNodeScript(
     maxBuffer,
     requireProcessTreeExit,
     onReady,
+    onTimeout,
     executable,
   }: {
     cwd?: string;
@@ -25,6 +29,7 @@ export async function runNodeScript(
     maxBuffer?: number;
     requireProcessTreeExit?: boolean;
     onReady?: (child: ChildProcess, readOutput: () => { stdout: string; stderr: string }) => void;
+    onTimeout?: (observation: ManagedCommandTimeoutObservation) => void;
     /** Override only for a test that must exercise its current Node-compatible runtime. */
     executable?: string;
   } = {},
@@ -49,6 +54,7 @@ export async function runNodeScript(
       cwd,
       env,
       timeoutMs,
+      onTimeout,
       signal: commandSignal,
       requireProcessTreeExit,
       shell: false,

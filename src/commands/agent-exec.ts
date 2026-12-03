@@ -88,6 +88,10 @@ export async function agentExecCommand(
   opts: AgentExecCliOptions,
   runtime: RuntimeEnv,
 ): Promise<AgentExecCommandResult> {
+  const diag = (stage: string) => {
+    if (process.env.OPENCLAW_EXEC_DIAG) process.stderr.write("DIAG_STAGE=" + stage + "\n");
+  };
+  diag("agent-exec-enter");
   const sessionId = randomUUID();
   const abortController = new AbortController();
   const signal = abortController.signal;
@@ -148,6 +152,7 @@ export async function agentExecCommand(
     // cannot inherit these credentials. The loader rolls back its own failed loads.
     const { restoreEnvChangesIfUnchanged, snapshotEnv } = configIo;
     const envBeforeConfigLoad = snapshotEnv(process.env);
+    diag("load-config");
     const loadedConfig = await resolveExecBaseConfig(opts);
     const envAfterConfigLoad = snapshotEnv(process.env);
     restoreConfigEnvironment = () =>
@@ -156,6 +161,7 @@ export async function agentExecCommand(
         before: envBeforeConfigLoad,
         after: envAfterConfigLoad,
       });
+    diag("config-loaded");
     const baseConfig = await applyExecConfigOverrides(loadedConfig, opts.configOverride);
     if (opts.configOverride?.length) {
       const { prepareConfigRuntimeEnv } = await import("../config/config-env-vars.js");
@@ -240,6 +246,7 @@ export async function agentExecCommand(
         import("../infra/database-engine/config.js"),
         import("../infra/database-engine/context.js"),
       ]);
+    diag("database-selection");
     installDatabaseEngineSelection(await resolveDatabaseEngineSelection(runConfig));
     // Publish in memory; a temporary config file would expose resolved provider keys to tools.
     snapshotIo.setRuntimeConfigSnapshot(runConfig, runSourceConfig);
@@ -261,8 +268,10 @@ export async function agentExecCommand(
       error: (...args) => runtime.error(...args),
       exit: (code, exitOpts) => runtime.exit(code, exitOpts),
     };
+    diag("invoke-ready");
     const invoke = async () => {
       abortSignal.throwIfAborted();
+      diag("agent-command");
       return await agentCommand(
         {
           message: prompt,
@@ -366,6 +375,7 @@ export async function agentExecCommand(
     });
   }
 
+  diag("cleanup-start");
   let cleanupError: unknown =
     runtimeCleanup.outcome === "uncertain"
       ? new Error(
@@ -377,6 +387,7 @@ export async function agentExecCommand(
   };
   if (!cleanupError && temporaryDatabaseScope) {
     const { waitForLocalBackgroundWork } = await import("../cli/local-state-owner.js");
+    diag("background-drain");
     await waitForLocalBackgroundWork(abortSignal);
   }
   // Delayed worker registration can outlive its lexical maintenance scope. Drain the
@@ -384,6 +395,7 @@ export async function agentExecCommand(
   if (!cleanupError && temporaryStateDir) {
     const { closeOpenClawAgentDatabasesAsync } =
       await import("../state/openclaw-agent-db-lifecycle.js");
+    diag("agent-db-close");
     await closeOpenClawAgentDatabasesAsync(temporaryStateDir).catch(recordCleanupError);
   }
   if (!cleanupError && temporaryStateDir) {
@@ -442,6 +454,7 @@ export async function agentExecCommand(
     }
   }
 
+  diag("cleanup-done");
   const receivedSignal = signalBridge?.getReceivedSignal();
   signalBridge?.dispose();
   if (receivedSignal) {
@@ -452,6 +465,7 @@ export async function agentExecCommand(
   const envelope = commandResult.envelope;
   const json = opts.json === true;
   if (json) {
+    diag("emit-json");
     writeRuntimeJson(runtime, envelope);
   } else if (envelope.final) {
     writeRuntimeStdout(runtime, envelope.final);

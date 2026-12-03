@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -183,12 +184,38 @@ it.skipIf(process.platform === "win32")(
     const processPath = path.join(root, "processes.jsonl");
     const stopPath = path.join(root, "stop");
     const repoRoot = path.resolve(import.meta.dirname, "../..");
+    const trace = path.join(root, "timing.jsonl");
+    const mark = (phase: string, info?: unknown) =>
+      appendFileSync(trace, JSON.stringify({ at: Date.now(), phase, info }) + "\n");
+    const snapshot = () =>
+      existsSync(processPath)
+        ? readFileSync(processPath, "utf8")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => {
+              const { phase, pids } = JSON.parse(line);
+              return {
+                phase,
+                pids: pids.map((pid: number) => {
+                  try {
+                    const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
+                    return [pid, stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]];
+                  } catch {
+                    return [pid, "gone"];
+                  }
+                }),
+              };
+            })
+        : [];
+    mark("fixture");
     await fs.mkdir(binDir);
     await fs.writeFile(
       path.join(binDir, "claude"),
       `#!${process.execPath}
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
+fs.appendFileSync(${JSON.stringify(trace)}, JSON.stringify({at: Date.now(), phase: "provider-" + (["--version", "auth"].includes(process.argv[2]) ? process.argv[2] : "agent"), pid:process.pid}) + "\\n");
 if (process.argv[2] === "--version") {
   console.log("2.1.0 (Claude Code)");
 } else {
@@ -230,6 +257,7 @@ if (process.argv[2] === "--version") {
         .map((line) => JSON.parse(line) as ProcessReceipt);
 
     const controller = new AbortController();
+    mark("launch");
     const operation = runNodeScript(
       [
         path.join(repoRoot, "openclaw.mjs"),
@@ -250,11 +278,37 @@ if (process.argv[2] === "--version") {
         USERPROFILE: root,
         OPENCLAW_STATE_DIR: root,
         CLAUDE_CONFIG_DIR: path.join(root, ".claude"),
+        OPENCLAW_EXEC_DIAG: trace,
         ANTHROPIC_API_KEY: "synthetic-proof-key",
         OPENCLAW_SERVICE_MARKER: "openclaw",
       },
       30_000,
-      { cwd: root, signal: controller.signal },
+      {
+        cwd: root,
+        signal: controller.signal,
+        onReady(child) {
+          mark("spawn", child.pid);
+          child.once("exit", (code, signal) => mark("exit", { code, signal, pids: snapshot() }));
+          child.once("close", () => mark("close"));
+          child.stdout?.once("data", () => mark("first-stdout"));
+          child.stdout?.once("close", () => mark("stdout-close"));
+          child.stderr?.on("data", (chunk) => {
+            const s = String(chunk);
+            for (const m of s.matchAll(/DIAG_STAGE=([a-z-]+)/g)) mark(m[1]);
+            for (const label of [
+              "cli live session start",
+              "cli terminal failure",
+              "model fallback decision",
+              "agent database clean-close receipt",
+            ])
+              if (s.includes(label)) mark(label);
+          });
+          child.stderr?.once("close", () => mark("stderr-close"));
+        },
+        onTimeout(observation) {
+          mark("before-kill", { observation, recorded: snapshot() });
+        },
+      },
     );
     let cleanupPromise: Promise<void> | undefined;
     const cleanup = () =>
@@ -279,6 +333,17 @@ if (process.argv[2] === "--version") {
     onTestFinished(cleanup);
     try {
       const result = await withinTest(operation, signal);
+      mark("settled", { status: result.status, recorded: snapshot() });
+      process.stdout.write(
+        "CLI_EXEC_TIMELINE " +
+          JSON.stringify(
+            readFileSync(trace, "utf8")
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line)),
+          ) +
+          "\n",
+      );
       expect(result, result.stderr).toMatchObject({ error: undefined, status: 2 });
       expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, status: "timeout" });
       const receipts = await readProcesses();
