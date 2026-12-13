@@ -231,13 +231,16 @@ export async function runAcpHarnessAttempt(params: {
   let compacting = false;
   let steerTurn: { handle: AcpRuntimeTurnInput["handle"]; requestId: string } | undefined;
   let steerGate: "pending" | "ready" | "closed" = "pending";
-  const steerGateDecided = Promise.withResolvers<void>();
+  let resolveSteerGate = () => {};
+  const steerGateDecided = new Promise<void>((resolve) => {
+    resolveSteerGate = resolve;
+  });
   const decideSteerGate = (next: "ready" | "closed") => {
     if (steerGate === "closed" || steerGate === next) {
       return;
     }
     steerGate = next;
-    steerGateDecided.resolve();
+    resolveSteerGate();
   };
   const waitForSteerGate = async (
     options: Parameters<ActiveRunInjection["queueMessage"]>[1],
@@ -250,15 +253,7 @@ export async function runAcpHarnessAttempt(params: {
       ...(options?.abortSignal ? [options.abortSignal] : []),
       ...(deadline ? [deadline] : []),
     ]);
-    stop.throwIfAborted();
-    const { promise, reject } = Promise.withResolvers<never>();
-    const onStop = () => reject(stop.reason);
-    stop.addEventListener("abort", onStop, { once: true });
-    try {
-      await Promise.race([steerGateDecided.promise, promise]);
-    } finally {
-      stop.removeEventListener("abort", onStop);
-    }
+    await racePromiseWithAbortSignal(steerGateDecided, stop, (aborted) => aborted.reason);
   };
   const canSteer = () =>
     steerGate === "ready" && started && !settled && !signal.aborted && steerTurn !== undefined;
