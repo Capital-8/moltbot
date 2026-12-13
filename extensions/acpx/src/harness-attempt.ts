@@ -275,6 +275,7 @@ export async function runAcpHarnessAttempt(params: {
       if (!steerTurn || !canSteer()) {
         throw new Error(`${params.label} is not accepting input for this turn`);
       }
+      let submitting = false;
       const submission = runtime.steerTurn({
         handle: steerTurn.handle,
         requestId: steerTurn.requestId,
@@ -286,6 +287,8 @@ export async function runAcpHarnessAttempt(params: {
         assertActive: () => {
           assertActive();
           assertCurrent();
+          deadline?.throwIfAborted();
+          submitting = true;
         },
       });
       if (deadline) {
@@ -300,6 +303,11 @@ export async function runAcpHarnessAttempt(params: {
         );
         if (!submitted) {
           submission.catch(() => {});
+          if (!submitting) {
+            throw new Error(
+              `${params.label} did not start steered input before its delivery deadline`,
+            );
+          }
           return {
             transcriptCommit: "unconfirmed" as const,
             errorMessage: `${params.label} did not confirm steered input before its delivery deadline`,

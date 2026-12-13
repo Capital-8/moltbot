@@ -1869,7 +1869,7 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
     },
   );
 
-  it.each(["preparing", "submitting"] as const)(
+  it.each(["preparing", "loading", "submitting"] as const)(
     "keeps the delivery deadline on a ready turn while %s",
     async (stall) => {
       let handle: Parameters<typeof setActiveEmbeddedRun>[1] | undefined;
@@ -1881,10 +1881,15 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
         return undefined as never;
       });
       const release = Promise.withResolvers<void>();
+      const sent: string[] = [];
       const runtime = Object.assign(makeRuntime(), {
         getCapabilities: vi.fn(async () => ({ controls: [], steer: true })),
-        steerTurn: vi.fn(async (request: { assertActive?: () => void }) => {
+        steerTurn: vi.fn(async (request: { text: string; assertActive?: () => void }) => {
+          if (stall === "loading") {
+            await release.promise;
+          }
           request.assertActive?.();
+          sent.push(request.text);
           if (stall === "submitting") {
             await release.promise;
           }
@@ -1923,13 +1928,14 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
         return { sawOutput: true, terminalStatus: "completed" };
       });
       expect((await runAttempt(makeInput(), runtime)).terminal).toEqual({ kind: "ok" });
-      if (stall === "preparing") {
-        expect(outcome).toBe("rejected");
-        expect(runtime.steerTurn).not.toHaveBeenCalled();
-      } else {
-        expect(outcome).toMatchObject({ transcriptCommit: "unconfirmed" });
-        expect(runtime.steerTurn).toHaveBeenCalledOnce();
-      }
+      await Promise.allSettled(runtime.steerTurn.mock.results.map((call) => call.value));
+      expect(runtime.steerTurn).toHaveBeenCalledTimes(stall === "preparing" ? 0 : 1);
+      expect(outcome).toEqual(
+        stall === "submitting"
+          ? expect.objectContaining({ transcriptCommit: "unconfirmed" })
+          : "rejected",
+      );
+      expect(sent).toEqual(stall === "submitting" ? ["late"] : []);
       expect(onQueueAccepted).not.toHaveBeenCalled();
       expect(onQueueSettled).toHaveBeenCalledOnce();
       expect(steered.persistApproved).not.toHaveBeenCalled();
