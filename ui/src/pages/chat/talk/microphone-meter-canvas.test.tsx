@@ -33,7 +33,7 @@ it("keeps silence in CSS and preserves the first level transition when activity 
     const host = view.container.querySelector("openclaw-microphone-activity");
 
     source.set(0.6);
-    expect(renderer.create).toHaveBeenCalledOnce();
+    await waitForSolid(() => expect(renderer.create).toHaveBeenCalledOnce());
     const active = expectDefined(renderer.create.mock.results[0], "active renderer").value;
     expect(vi.mocked(active.setLevel).mock.calls).toEqual([[0], [0.6]]);
     expect(host?.getAttribute("data-level")).toBe("0.6");

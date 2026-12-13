@@ -516,7 +516,7 @@ export async function executePreparedReplyRun(
       }),
       onOperationAdmitted: opts?.onReplyOperationAdmitted,
       internalEventExecution: opts?.internalEventExecution,
-      takeDictationAudio: opts?.takeDictationAudio,
+      dictationRecording: opts?.takeDictationAudio ? { take: opts.takeDictationAudio } : undefined,
       providerReviewAcknowledgment: opts?.providerReviewAcknowledgment,
       agentId,
       agentDir,

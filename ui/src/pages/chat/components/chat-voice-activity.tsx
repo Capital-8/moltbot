@@ -1,12 +1,11 @@
 import { createMemo, lazy, onSettled, Show } from "solid-js";
-import { InlineAlert } from "../../../components/solid/inline-alert.tsx";
+import { retryControlUiImport } from "../../../app/stale-chunk-reload.ts";
 import { registerChatComposerEnglish } from "../../../i18n/locales/en-chat-composer.ts";
 import { registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
 import { createMediaQuerySource } from "../../../lib/reactive/platform.ts";
 import type { ComposerDictationOwner } from "../composer-dictation.ts";
-import { isRealtimeTalkMicrophoneIssueMessage } from "../talk/input.ts";
 import type { RealtimeTalkLevelSignal } from "../talk/level.ts";
-import { createMicrophoneMeter, type MicrophoneMeterStatus } from "../talk/microphone-meter.ts";
+import type { createMicrophoneMeter, MicrophoneMeterStatus } from "../talk/microphone-meter.ts";
 import type { RealtimeTalkStatus } from "../talk/session.ts";
 import { ChatLazyBoundary } from "./chat-lazy-boundary.tsx";
 
@@ -70,30 +69,48 @@ export function MicrophoneActivity(props: {
             }
             let renderer: ReturnType<typeof createMicrophoneMeter> | undefined;
             const initialLevel = initialSource?.value ?? 0;
+            let loading = false;
+            let disposed = false;
             const setLevel = (level: number) => {
               const value = String(level);
               if (currentHost.dataset.level !== value) {
                 currentHost.dataset.level = value;
               }
-              if (
-                !renderer &&
-                (initialStatus === "thinking" || (initialStatus === "listening" && level > 0))
-              ) {
-                renderer = createMicrophoneMeter(
-                  currentHost,
-                  surface,
-                  initialStatus,
-                  reducedMotion,
-                );
-                renderer.setLevel(initialLevel);
+              if (renderer) {
+                renderer.setLevel(level);
+                return;
               }
-              renderer?.setLevel(level);
+              if (loading || (initialStatus === "listening" && level === 0)) {
+                return;
+              }
+              loading = true;
+              void retryControlUiImport(() => import("../talk/microphone-meter.ts"))
+                .then(({ createMicrophoneMeter }) => {
+                  if (disposed) {
+                    return;
+                  }
+                  renderer = createMicrophoneMeter(
+                    currentHost,
+                    surface,
+                    initialStatus,
+                    reducedMotion,
+                  );
+                  renderer.setLevel(initialLevel);
+                  renderer.setLevel(level);
+                  if (initialSource && initialSource.value !== level) {
+                    renderer.setLevel(initialSource.value);
+                  }
+                })
+                .catch(() => {
+                  // Keep the CSS meter if the decorative canvas cannot load.
+                });
             };
             const stop = initialSource?.subscribe(setLevel);
             if (!initialSource) {
               setLevel(0);
             }
             return () => {
+              disposed = true;
               stop?.();
               renderer?.dispose();
             };
@@ -111,6 +128,8 @@ export function MicrophoneActivity(props: {
   );
 }
 
+const ChatVoiceAlert = lazy(() => import("./chat-voice-alert.tsx"));
+
 export function ChatVoiceStatus(props: {
   status?: RealtimeTalkStatus;
   detail?: string | null;
@@ -123,30 +142,15 @@ export function ChatVoiceStatus(props: {
       when={props.status === "connecting"}
       fallback={
         <Show when={props.status === "error" && props.detail}>
-          <InlineAlert
-            tone={
-              props.tone ??
-              (props.detail && isRealtimeTalkMicrophoneIssueMessage(props.detail)
-                ? "warning"
-                : "danger")
-            }
-            class="agent-chat__composer-alert"
-            onDismiss={props.onDismissError}
-            dismissLabel={t("chat.composer.dismissVoiceInputError")}
-            action={
-              <Show when={props.onUseSystemDefaultMicrophone}>
-                <button
-                  class="btn btn--sm"
-                  type="button"
-                  onClick={() => void props.onUseSystemDefaultMicrophone?.()}
-                >
-                  {t("chat.composer.useSystemDefaultMicrophoneForCall")}
-                </button>
-              </Show>
+          <ChatLazyBoundary
+            fallback={
+              <div class="callout agent-chat__composer-alert" role="status">
+                {props.detail}
+              </div>
             }
           >
-            {props.detail}
-          </InlineAlert>
+            <ChatVoiceAlert {...props} />
+          </ChatLazyBoundary>
         </Show>
       }
     >
