@@ -759,6 +759,18 @@ struct SlashPanelHeightKey: PreferenceKey {
     }
 }
 
+extension View {
+    /// The card that lists suggestions right above the composer: "/" commands and "@" people.
+    func chatComposerSuggestionSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return self
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.secondary.opacity(0.15), lineWidth: 0.5))
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+    }
+}
+
 struct ChatNewSessionSlashOption: View {
     let optionsPresented: Binding<Bool>
     let dismissInput: () -> Void
