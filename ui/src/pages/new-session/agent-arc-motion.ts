@@ -64,6 +64,7 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
   const doc = root.ownerDocument;
   const reduced = options.reducedMotion;
   let faces: Face[] = [];
+  let seated: Face[] = [];
   let count = 0;
   let cur = 0;
   let unit = 1;
@@ -148,7 +149,7 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
     // Who the pointer is reaching for: weights fall off with distance, so the aim reads before the cursor arrives.
     let best: number | null = null;
     let bestD = 1e9;
-    const weights = faces.map((n) => {
+    const weights = seated.map((n) => {
       if (touch || n.off === 0 || Math.abs(n.off) > 2 || !open) {
         return 0;
       }
@@ -179,8 +180,8 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
     if (best !== litI) {
       setLit(best);
     }
-    let moving = now < settling || timers.length > 0;
-    faces.forEach((n, index) => {
+    let moving = now <= settling || timers.length > 0;
+    seated.forEach((n, index) => {
       if (n.next && now >= n.at) {
         n.base = n.next;
         n.mode = n.nextMode;
@@ -249,7 +250,7 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
       raf = view.requestAnimationFrame(frame);
     } else {
       // Settled: land exactly on the targets until something moves again.
-      faces.forEach((n) => (n.v = zero()));
+      seated.forEach((n) => (n.v = zero()));
     }
   }
 
@@ -261,8 +262,14 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
     }
   }
   function sync() {
+    seated = [];
     faces.forEach((n) => {
       n.off = offOf(n.i);
+      if (touch || Math.abs(n.off) <= 2 || n.p.o > 0 || n.base.o > 0 || (n.next?.o ?? 0) > 0) {
+        seated.push(n);
+      } else if (n.el.style.visibility !== "hidden") {
+        n.el.style.visibility = "hidden";
+      }
       n.el.dataset.off = String(n.off);
       n.el.style.zIndex = String(n.off === 0 ? 6 : 4 - Math.min(3, Math.abs(n.off)));
       n.el.tabIndex =
@@ -289,7 +296,7 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
     if (value) {
       settling = performance.now() + 240;
     }
-    faces.forEach((n) => {
+    seated.forEach((n) => {
       if (n.off === 0) {
         return;
       }
