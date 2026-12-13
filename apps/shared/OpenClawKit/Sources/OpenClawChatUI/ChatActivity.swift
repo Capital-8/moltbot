@@ -97,7 +97,7 @@ struct ChatActivityChildren {
         for row in page where row.key != parentKey {
             let belongs = (row.parentSessionKey ?? row.spawnedBy).map { $0 == parentKey }
                 ?? (keys.contains(row.key) || self.rows[row.key] != nil)
-            if belongs || self.rows[row.key] != nil { self.accept(row, belongs: belongs) }
+            if belongs || self.rows[row.key] != nil { self.accept(row, belongs: belongs, fromPage: true) }
         }
         // Absence from a bounded page is not a deletion.
     }
@@ -117,10 +117,22 @@ struct ChatActivityChildren {
         self.rows.removeValue(forKey: key)
     }
 
-    private mutating func accept(_ row: OpenClawChatSessionEntry, belongs: Bool) {
-        if let held = self.rows[row.key], held.sessionId == row.sessionId,
-           let previous = held.updatedAt, let incoming = row.updatedAt, previous > incoming { return }
-        let isSubagent = row.subagentRunState != nil || row.classification == "subagent" ||
+    private mutating func accept(_ row: OpenClawChatSessionEntry, belongs: Bool, fromPage: Bool = false) {
+        var row = row
+        var knownChild = false
+        if let held = self.rows[row.key], held.sessionId == row.sessionId {
+            if let previous = held.updatedAt, let incoming = row.updatedAt, previous > incoming { return }
+            if belongs, !row.isArchived, row.swarmGroupId == nil {
+                if let previous = held.startedAt, let incoming = row.startedAt, incoming < previous { return }
+                knownChild = fromPage && held.sessionId != nil
+                if knownChild, row.subagentRunState == nil, row.updatedAt == held.updatedAt,
+                   row.startedAt == held.startedAt, row.status == held.status, row.hasActiveRun == held.hasActiveRun
+                {
+                    row.subagentRunState = held.subagentRunState
+                }
+            }
+        }
+        let isSubagent = knownChild || row.subagentRunState != nil || row.classification == "subagent" ||
             ChatSessionSidebarModel.isSidebarRun(row.key)
         self.rows[row.key] = belongs && isSubagent && !row.isArchived && row.swarmGroupId == nil ? row : nil
     }
