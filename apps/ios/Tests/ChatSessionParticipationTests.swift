@@ -66,7 +66,26 @@ struct ChatSessionParticipationTests {
         let pills = ChatActivityRules.pills(input)
         #expect(pills.map(\.kind) == [.approvalWaiting, .suggestion("s-1")])
         #expect(pills.allSatisfy { $0.isPassive })
-        #expect(pills[1].personInitial == "O")
+        #expect(pills[1].person?.id == "obviyus")
+        #expect(pills[1].label == "obviyus’s suggestion")
+    }
+
+    @Test func `your own pending suggestion reads as yours`() {
+        var input = ChatActivityInput()
+        input.suggestions = [OpenClawSessionSuggestion(
+            id: "s-1", sessionKey: "s", agentId: "main",
+            author: OpenClawSessionPerson(id: "you", label: "Victor"),
+            text: "Rerun it", createdAt: 1, state: "pending")]
+        input.viewerID = "you"
+        let pill = ChatActivityRules.pills(input).first
+        #expect(pill?.label == "Your suggestion")
+        #expect(pill?.accessibilityLabel == "Your suggestion, Awaiting approval")
+        #expect(pill?.person?.id == "you")
+        #expect(pill?.isPassive == true)
+        input.viewerID = "someone-else"
+        #expect(ChatActivityRules.pills(input).first?.label == "Victor’s suggestion")
+        input.viewerID = nil
+        #expect(ChatActivityRules.pills(input).first?.label == "Victor’s suggestion")
     }
 
     @Test func `the approval notice reads as a status line without a final period`() {
