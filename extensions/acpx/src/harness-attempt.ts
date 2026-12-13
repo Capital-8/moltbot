@@ -87,44 +87,65 @@ const CONTAINED_HOST_OWNED_TOOLS = [
 ];
 const ACCOUNT_CHECK_REPLY = "⚠ Verification Required";
 
-function readOpenClawRunMarker(entry: SessionEntry | undefined, key: "runId" | "steerTargetRunId") {
-  if (entry?.type !== "message" || entry.message.role !== "user") {
-    return undefined;
+function isSteeredInput(entry: SessionEntry) {
+  if (entry.type !== "message" || entry.message.role !== "user") {
+    return false;
   }
   const internal: unknown = Reflect.get(entry.message, "__openclaw");
-  const value: unknown =
-    internal && typeof internal === "object" ? Reflect.get(internal, key) : undefined;
-  return typeof value === "string" && value ? value : undefined;
+  return (
+    internal !== null &&
+    typeof internal === "object" &&
+    typeof Reflect.get(internal, "steerTargetRunId") === "string"
+  );
+}
+
+function collectSteersReceivedByRequest(
+  entries: SessionEntry[],
+  requestIndex: number,
+  requestId: string,
+) {
+  const received = new Set<string>();
+  for (const entry of entries.slice(requestIndex + 1)) {
+    if (entry.type !== "message") {
+      continue;
+    }
+    if (isSteeredInput(entry)) {
+      received.add(entry.id);
+      continue;
+    }
+    const key: unknown = Reflect.get(entry.message, "idempotencyKey");
+    if (typeof key !== "string" || !key.startsWith(`${requestId}:acp:`)) {
+      break;
+    }
+  }
+  return received;
 }
 
 function buildReplayMessages(
   entries: SessionEntry[],
   previousIndex: number,
   currentId?: string,
-  steeredRunId?: string,
+  received: ReadonlySet<string> = new Set(),
 ) {
-  const delivered = new Map<string, SessionEntry["parentId"]>();
-  const replay = entries
-    .slice(previousIndex + 1)
-    .filter((entry) => {
-      if (steeredRunId && readOpenClawRunMarker(entry, "steerTargetRunId") === steeredRunId) {
-        delivered.set(entry.id, entry.parentId);
-        return false;
-      }
-      return entry.id !== currentId;
-    })
-    .map((entry) => {
-      let parentId = entry.parentId;
-      while (parentId && delivered.has(parentId)) {
-        parentId = delivered.get(parentId) ?? null;
-      }
-      return parentId === entry.parentId ? entry : { ...entry, parentId };
-    });
+  const candidates = entries.slice(previousIndex + 1);
+  const replay = candidates.filter((entry) => !received.has(entry.id) && entry.id !== currentId);
   const first = replay[0];
   const boundary = replay.findLast(
     (entry) => entry.type === "compaction" || entry.type === "reset",
   );
-  if (
+  const skippedKept =
+    boundary?.firstKeptEntryId && received.has(boundary.firstKeptEntryId)
+      ? candidates.findIndex((entry) => entry.id === boundary.firstKeptEntryId)
+      : -1;
+  if (boundary && skippedKept >= 0) {
+    const successor = candidates
+      .slice(skippedKept + 1)
+      .find((entry) => !received.has(entry.id) && entry.id !== currentId);
+    replay[replay.indexOf(boundary)] = {
+      ...boundary,
+      firstKeptEntryId: successor?.id ?? boundary.id,
+    };
+  } else if (
     first &&
     boundary?.firstKeptEntryId &&
     entries.some((entry, index) => index <= previousIndex && entry.id === boundary.firstKeptEntryId)
@@ -633,8 +654,8 @@ export async function runAcpHarnessAttempt(params: {
             entries,
             previousIndex,
             admission?.entryId,
-            previousAssistantIndex < 0
-              ? readOpenClawRunMarker(entries[previousUserIndex], "runId")
+            lastRequestId && previousAssistantIndex < 0
+              ? collectSteersReceivedByRequest(entries, previousUserIndex, lastRequestId)
               : undefined,
           )
     ).filter(
