@@ -119,6 +119,7 @@ export async function runAcpHarnessAttempt(params: {
   const eventGate = { open: !signal.aborted };
   const stopDelivery = () => {
     eventGate.open = false;
+    decideSteerGate("closed");
   };
   const assertActive = () => {
     signal.throwIfAborted();
@@ -172,7 +173,39 @@ export async function runAcpHarnessAttempt(params: {
   let loopback: ToolLoopback | undefined;
   let toolFacts: Awaited<ReturnType<ToolLoopback["close"]>> | undefined;
   let steerRequestId: string | undefined;
-  const canSteer = () => started && !settled && !signal.aborted && steerRequestId !== undefined;
+  // Input that arrives during startup keeps its arrival slot until this turn
+  // can accept it or definitely cannot, so later input cannot overtake it.
+  let steerGate: "pending" | "ready" | "closed" = "pending";
+  const steerGateDecided = Promise.withResolvers<void>();
+  const decideSteerGate = (next: "ready" | "closed") => {
+    if (steerGate === "closed" || steerGate === next) {
+      return;
+    }
+    steerGate = next;
+    steerGateDecided.resolve();
+  };
+  const waitForSteerGate = async (options: Parameters<ActiveRunInjection["queueMessage"]>[1]) => {
+    if (steerGate !== "pending") {
+      return;
+    }
+    const stop = AbortSignal.any([
+      ...(options?.abortSignal ? [options.abortSignal] : []),
+      ...(options?.deliveryTimeoutMs !== undefined
+        ? [AbortSignal.timeout(options.deliveryTimeoutMs)]
+        : []),
+    ]);
+    stop.throwIfAborted();
+    const { promise, reject } = Promise.withResolvers<never>();
+    const onStop = () => reject(stop.reason);
+    stop.addEventListener("abort", onStop, { once: true });
+    try {
+      await Promise.race([steerGateDecided.promise, promise]);
+    } finally {
+      stop.removeEventListener("abort", onStop);
+    }
+  };
+  const canSteer = () =>
+    steerGate === "ready" && started && !settled && !signal.aborted && steerRequestId !== undefined;
   const steer = async (
     steerText: string,
     options: Parameters<ActiveRunInjection["queueMessage"]>[1],
@@ -181,6 +214,7 @@ export async function runAcpHarnessAttempt(params: {
   ) => {
     let result: { transcriptCommit: "unconfirmed"; errorMessage: string } | undefined;
     try {
+      await waitForSteerGate(options);
       await prepareCurrent?.();
       if (!handle || !steerRequestId || !canSteer()) {
         throw new Error(`${params.label} is not accepting input for this turn`);
@@ -219,7 +253,7 @@ export async function runAcpHarnessAttempt(params: {
   };
   const messageInjectionV2 = {
     version: 2 as const,
-    isAvailable: canSteer,
+    isAvailable: () => (steerGate === "pending" ? !settled && !signal.aborted : canSteer()),
     queueMessage: (steerText, options, assertCurrent) => steer(steerText, options, assertCurrent),
     queueMessageAsync: (steerText, options, preparation) =>
       steer(steerText, options, preparation.assertCurrent, preparation.prepareCurrent),
@@ -333,6 +367,9 @@ export async function runAcpHarnessAttempt(params: {
     const status = await runtime.getStatus({ handle });
     assertActive();
     const steerable = (await runtime.getCapabilities({ handle })).steer === true;
+    if (!steerable) {
+      decideSteerGate("closed");
+    }
     assertActive();
     if (contained) {
       await assertAgyDefaultMode({ runtime, handle, status, signal, assertActive });
@@ -662,6 +699,7 @@ export async function runAcpHarnessAttempt(params: {
       },
       onPromptStarted: () => {
         started = true;
+        decideSteerGate(steerRequestId !== undefined && !signal.aborted ? "ready" : "closed");
         lastActivityAtMs = Date.now();
         recorder?.markSentToProvider?.();
         input.onExecutionStarted?.();
@@ -735,6 +773,7 @@ export async function runAcpHarnessAttempt(params: {
         }
       },
     });
+    decideSteerGate("closed");
     assertActive();
     // Mixed turns keep their raw text, including literal control-token examples.
     if (completedSegmentsSilent && isSilentReplyText(segmentText)) {
@@ -811,6 +850,7 @@ export async function runAcpHarnessAttempt(params: {
     failure = error;
   } finally {
     settled = true;
+    decideSteerGate("closed");
     clearTimeout(timer);
     toolFacts = (await loopback?.close().catch(() => undefined)) ?? toolFacts;
     signal.removeEventListener("abort", stopDelivery);

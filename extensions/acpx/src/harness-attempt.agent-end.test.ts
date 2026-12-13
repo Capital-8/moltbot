@@ -1176,6 +1176,117 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
       expect(outcome).toBe(available && !accepted ? "no active turn" : undefined);
     },
   );
+
+  async function startSteeringDuringStartup(input = makeInput()) {
+    let handle: Parameters<typeof setActiveEmbeddedRun>[1] | undefined;
+    vi.spyOn(
+      await import("openclaw/plugin-sdk/agent-harness-runtime"),
+      "setActiveEmbeddedRun",
+    ).mockImplementation((_sessionId, registered) => {
+      handle = registered;
+      return undefined as never;
+    });
+    const capabilities = Promise.withResolvers<{ controls: []; steer: boolean }>();
+    const runtime = Object.assign(makeRuntime(), {
+      getCapabilities: vi.fn(() => capabilities.promise),
+      steerTurn: vi.fn(async (request: { text: string; assertActive?: () => void }) => {
+        request.assertActive?.();
+      }),
+    });
+    const result = runAttempt(input, runtime);
+    await vi.waitFor(() => expect(runtime.getCapabilities).toHaveBeenCalledOnce());
+    const injection = handle?.messageInjectionV2;
+    const send = (text: string, options: Record<string, unknown> = {}) => {
+      const steered = makeRecorder();
+      const onQueueAccepted = vi.fn();
+      const onQueueSettled = vi.fn();
+      const outcome = injection
+        ?.queueMessageAsync?.(
+          text,
+          { userTurnTranscriptRecorder: steered, onQueueAccepted, onQueueSettled, ...options },
+          {
+            assertCurrent: () => {},
+            prepareCurrent: async () => {},
+            compatAssertCurrent: () => {},
+          },
+          "source-bound",
+        )
+        .then(
+          () => "accepted",
+          (error: unknown) => `rejected: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      return { outcome, steered, onQueueAccepted, onQueueSettled };
+    };
+    return { injection, runtime, capabilities, result, send };
+  }
+
+  it("keeps input sent during startup ahead of input sent after the turn starts", async () => {
+    const { injection, runtime, capabilities, result, send } = await startSteeringDuringStartup();
+    // The host only offers input to a turn that reports it may still accept it.
+    expect(injection?.isAvailable()).toBe(true);
+    const early = send("early");
+    await Promise.resolve();
+    expect(runtime.steerTurn).not.toHaveBeenCalled();
+    let late: ReturnType<typeof send> | undefined;
+    streamMock.consume.mockImplementation(async (params: { onPromptStarted: () => void }) => {
+      params.onPromptStarted();
+      // The host releases the next input only after the earlier one settles.
+      expect(await early.outcome).toBe("accepted");
+      late = send("late");
+      expect(await late.outcome).toBe("accepted");
+      return { sawOutput: true, terminalStatus: "completed" };
+    });
+    capabilities.resolve({ controls: [], steer: true });
+    expect((await result).terminal).toEqual({ kind: "ok" });
+    expect(runtime.steerTurn.mock.calls.map(([request]) => request.text)).toEqual([
+      "early",
+      "late",
+    ]);
+    for (const sent of [early, late!]) {
+      expect(sent.onQueueAccepted.mock.calls).toEqual([[true]]);
+      expect(sent.onQueueSettled).toHaveBeenCalledOnce();
+      expect(sent.steered.persistApproved).toHaveBeenCalledOnce();
+    }
+    expect(injection?.isAvailable()).toBe(false);
+  });
+
+  it.each(["unsupported", "cancelled", "timed out", "turn ended"] as const)(
+    "returns input held during startup to the host exactly once when %s",
+    async (exit) => {
+      const turn = new AbortController();
+      const source = new AbortController();
+      const { injection, runtime, capabilities, result, send } = await startSteeringDuringStartup(
+        makeInput({ abortSignal: turn.signal }),
+      );
+      const turnEnd = Promise.withResolvers<void>();
+      streamMock.consume.mockImplementation(async (params: { onPromptStarted: () => void }) => {
+        params.onPromptStarted();
+        await turnEnd.promise;
+        return { sawOutput: true, terminalStatus: "completed" };
+      });
+      const held = send("early", {
+        abortSignal: source.signal,
+        ...(exit === "timed out" ? { deliveryTimeoutMs: 10 } : {}),
+      });
+      if (exit === "unsupported") {
+        capabilities.resolve({ controls: [], steer: false });
+      } else if (exit === "cancelled") {
+        source.abort(new Error("source cancelled"));
+      } else if (exit === "turn ended") {
+        turn.abort(new Error("turn ended"));
+      }
+      // Each exit releases the held input while the turn is still open.
+      expect(await held.outcome).toMatch(/^rejected: /);
+      capabilities.resolve({ controls: [], steer: true });
+      turnEnd.resolve();
+      expect((await result).terminal.kind).toBe(exit === "turn ended" ? "aborted" : "ok");
+      expect(runtime.steerTurn).not.toHaveBeenCalled();
+      expect(held.onQueueAccepted).not.toHaveBeenCalled();
+      expect(held.onQueueSettled).toHaveBeenCalledOnce();
+      expect(held.steered.persistApproved).not.toHaveBeenCalled();
+      expect(injection?.isAvailable()).toBe(false);
+    },
+  );
 });
 
 it.each([
