@@ -87,7 +87,7 @@ it("serves read-scope callers the public projection without source text", async 
     ui: { seamColor: "#ff8800", prefs: { locale: "de" } },
     gateway: {
       publicOrigin: "https://gateway.example.test/synthetic-origin-path",
-      controlUi: { experimental: { chatBubbles: true } },
+      controlUi: { embedSandbox: "strict", experimental: { chatBubbles: true } },
     },
     agents: { defaults: { experimental: { decisionAssistance: true } } },
     desktop: { host: { enabled: true, passwordFile: "/run/synthetic-desktop-password-file" } },
@@ -128,7 +128,7 @@ it("serves read-scope callers the public projection without source text", async 
       ui: { seamColor: "#ff8800", prefs: { locale: "de" } },
       gateway: {
         publicOrigin: "https://gateway.example.test",
-        controlUi: { experimental: { chatBubbles: true } },
+        controlUi: { embedSandbox: "strict", experimental: { chatBubbles: true } },
       },
       agents: { defaults: { experimental: { decisionAssistance: true } } },
       desktop: { host: { enabled: true } },

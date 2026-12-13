@@ -52,6 +52,7 @@ export function projectPublicConfig(config: OpenClawConfig): Record<string, unkn
       controlUi: {
         basePath: config.gateway?.controlUi?.basePath,
         automaticallyFetchFavicons: config.gateway?.controlUi?.automaticallyFetchFavicons,
+        embedSandbox: config.gateway?.controlUi?.embedSandbox,
         experimental: {
           templates: isTemplatesEnabled(config),
           chatBubbles: config.gateway?.controlUi?.experimental?.chatBubbles,
