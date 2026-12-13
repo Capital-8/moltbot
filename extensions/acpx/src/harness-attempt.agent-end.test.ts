@@ -1742,7 +1742,11 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
           ? [
               [
                 expect.objectContaining({
-                  handle: runtime.startTurn.mock.calls[0]?.[0].handle,
+                  handle: {
+                    sessionKey: "native-session-1",
+                    runtimeSessionName: "native-session-1",
+                    backend: "acpx",
+                  },
                   requestId: turnRequestId,
                   text: "Also say BANANA",
                 }),
