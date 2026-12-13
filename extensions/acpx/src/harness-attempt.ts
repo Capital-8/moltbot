@@ -113,9 +113,12 @@ function collectSteersReceivedByRequest(
       received.add(entry.id);
       continue;
     }
+    if (entry.message.role === "user") {
+      break;
+    }
     const key: unknown = Reflect.get(entry.message, "idempotencyKey");
     if (typeof key !== "string" || !key.startsWith(`${requestId}:acp:`)) {
-      break;
+      return new Set<string>();
     }
   }
   return received;

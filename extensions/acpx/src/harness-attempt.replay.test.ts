@@ -231,6 +231,19 @@ it("keeps the compaction cut when the received steer was its first kept entry", 
   expect(count("CURRENT")).toBe(1);
 });
 
+it("replays a steer a fallback received before its first reply", async () => {
+  const count = await resumeAfterInterruptedRequest([
+    input("original", "ORIGINAL review the change", "run-0"),
+    steer("steer", "STEER-FALLBACK sent to the fallback", "run-0"),
+    reply("fallback", "FALLBACK answered", () => "run-0:fallback:assistant"),
+    input("current", "CURRENT question", "run-current"),
+  ]);
+  expect(count("STEER-FALLBACK")).toBe(1);
+  expect(count("FALLBACK answered")).toBe(1);
+  expect(count("ORIGINAL")).toBe(0);
+  expect(count("CURRENT")).toBe(1);
+});
+
 it("replays steers another turn or agent received", async () => {
   const count = await resumeAfterInterruptedRequest([
     input("original", "ORIGINAL review the change", "run-0"),
