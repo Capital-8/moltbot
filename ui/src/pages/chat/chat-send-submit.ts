@@ -617,7 +617,6 @@ export async function handleSendChat(
       setChatError(host, t("chat.composer.dictationAudioBlocked"));
       return;
     }
-    // Neither the durable nor the volatile outbox can replay this one-shot recording.
     if (audio) {
       accepted = await sendDictationAudio(
         host,

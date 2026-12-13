@@ -164,7 +164,6 @@ export async function admitChatSend(
       return undefined;
     }
     const uploadAdmission = admitChatSendUploads({
-      // Normalize away the clip, but retain upload presence for the commit guard.
       params: request.takeDictationAudio ? { dictationAudio: true } : p,
       client,
       context,
