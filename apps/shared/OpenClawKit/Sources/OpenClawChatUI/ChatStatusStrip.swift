@@ -108,6 +108,8 @@ public enum OpenClawChatStatusPriority {
     public static let unreachable = 100
     public static let notConnected = 90
     public static let reconnecting = 70
+    /// The selected model can't send until someone signs in; a connection problem comes first.
+    public static let modelSignIn = 60
 }
 
 /// The one owner of what the strip above the composer shows. One per chat view model.
