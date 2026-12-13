@@ -74,30 +74,40 @@ export function foldSidebarEntriesBase(
   previous: readonly string[],
   next: readonly string[],
 ): string[] {
+  const baseEntries = new Set(base);
+  const previousEntries = new Set(previous);
+  const nextEntries = new Set(next);
   return [
-    ...base.filter((entry) => previous.includes(entry) || !next.includes(entry)),
-    ...previous.filter((entry) => !next.includes(entry) && !base.includes(entry)),
+    ...base.filter((entry) => previousEntries.has(entry) || !nextEntries.has(entry)),
+    ...previous.filter((entry) => !nextEntries.has(entry) && !baseEntries.has(entry)),
   ];
 }
 
 export function hasSidebarOrderIntent(prefs: ServerUiPrefs): boolean {
-  // Common entries must retain increasing positions; membership edits alone do not reorder.
-  const base = prefs.sidebarEntriesBase ?? [];
-  let index = -1;
-  return (
-    prefs.sidebarEntriesOrder === true ||
-    Boolean(
-      prefs.sidebarEntries?.some((entry) => {
-        const position = base.indexOf(entry);
-        if (position < 0) {
-          return false;
-        }
-        const reordered = position < index;
-        index = position;
-        return reordered;
-      }),
-    )
-  );
+  if (prefs.sidebarEntriesOrder === true) {
+    return true;
+  }
+  if (!prefs.sidebarEntries?.length || !prefs.sidebarEntriesBase?.length) {
+    return false;
+  }
+  const firstPosition = new Map<string, number>();
+  prefs.sidebarEntriesBase.forEach((entry, index) => {
+    if (!firstPosition.has(entry)) {
+      firstPosition.set(entry, index);
+    }
+  });
+  let previous = -1;
+  for (const entry of prefs.sidebarEntries) {
+    const position = firstPosition.get(entry);
+    if (position === undefined) {
+      continue;
+    }
+    if (position < previous) {
+      return true;
+    }
+    previous = position;
+  }
+  return false;
 }
 
 /** Fold local operations into durable intent; untouched entries keep their observation. */
