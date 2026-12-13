@@ -20,9 +20,20 @@ export type CompleteAcpRuntimeTurn = AcpRuntimeTurn &
  */
 export type CompleteAcpRuntime = Omit<
   AcpRuntime,
-  "startTurn" | "getStatus" | "setConfigOption" | "prepareFreshSession" | "getCapabilities"
+  | "ensureSession"
+  | "startTurn"
+  | "getStatus"
+  | "setConfigOption"
+  | "prepareFreshSession"
+  | "getCapabilities"
 > &
   Required<Pick<AcpRuntime, "setMode" | "doctor">> & {
+    ensureSession(
+      input: Parameters<AcpRuntime["ensureSession"]>[0] & {
+        /** Receives private-worker cleanup only for an exclusively owned native admission. */
+        onPreflightRelease?: (release: () => Promise<void>) => void;
+      },
+    ): ReturnType<AcpRuntime["ensureSession"]>;
     startTurn(input: AcpRuntimeTurnInput): CompleteAcpRuntimeTurn;
     getCapabilities(
       input?: Parameters<NonNullable<AcpRuntime["getCapabilities"]>>[0],
