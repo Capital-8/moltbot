@@ -998,6 +998,12 @@ it("replays missed input but not steers the interrupted request already received
     timestamp: 1,
     __openclaw: { runId: "run-0" },
   } as AgentMessage;
+  const injected = {
+    role: "user",
+    content: "Injected note",
+    timestamp: 2,
+    __openclaw: { runId: "run-inject" },
+  } as AgentMessage;
   const steered = {
     role: "user",
     content: "Also check the tests",
@@ -1018,10 +1024,11 @@ it("replays missed input but not steers the interrupted request already received
   sessionMock.openModelContext.mockResolvedValue({
     getBranch: () => [
       { type: "message", id: "interrupted-user", message: interrupted },
-      { type: "message", id: "steered", parentId: "interrupted-user", message: steered },
+      { type: "message", id: "injected", parentId: "interrupted-user", message: injected },
+      { type: "message", id: "steered", parentId: "injected", message: steered },
       { type: "message", id: "missed", parentId: "steered", message: missed },
     ],
-    buildSessionContext: () => ({ messages: [interrupted, steered, missed] }),
+    buildSessionContext: () => ({ messages: [interrupted, injected, steered, missed] }),
   });
   streamMock.consume.mockResolvedValue({ sawOutput: true, terminalStatus: "completed" });
   await runAttempt(
@@ -1033,7 +1040,11 @@ it("replays missed input but not steers the interrupted request already received
   );
   const continuation = streamMock.consume.mock.calls[0]?.[0];
   assert(continuation, "The continuation must reach the ACP boundary");
-  expect(continuation.turn.text).toContain("Queued follow-up");
+  expect(continuation.turn.text.match(/Injected note/g)).toHaveLength(1);
+  expect(continuation.turn.text.match(/Queued follow-up/g)).toHaveLength(1);
+  expect(continuation.turn.text.indexOf("Injected note")).toBeLessThan(
+    continuation.turn.text.indexOf("Queued follow-up"),
+  );
   expect(continuation.turn.text).not.toContain("Also check the tests");
   expect(continuation.turn.text).not.toContain("Review the change");
 });

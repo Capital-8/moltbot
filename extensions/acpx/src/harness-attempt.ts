@@ -103,13 +103,23 @@ function buildReplayMessages(
   currentId?: string,
   steeredRunId?: string,
 ) {
+  const delivered = new Map<string, SessionEntry["parentId"]>();
   const replay = entries
     .slice(previousIndex + 1)
-    .filter(
-      (entry) =>
-        entry.id !== currentId &&
-        (!steeredRunId || readOpenClawRunMarker(entry, "steerTargetRunId") !== steeredRunId),
-    );
+    .filter((entry) => {
+      if (steeredRunId && readOpenClawRunMarker(entry, "steerTargetRunId") === steeredRunId) {
+        delivered.set(entry.id, entry.parentId);
+        return false;
+      }
+      return entry.id !== currentId;
+    })
+    .map((entry) => {
+      let parentId = entry.parentId;
+      while (parentId && delivered.has(parentId)) {
+        parentId = delivered.get(parentId) ?? null;
+      }
+      return parentId === entry.parentId ? entry : { ...entry, parentId };
+    });
   const first = replay[0];
   const boundary = replay.findLast(
     (entry) => entry.type === "compaction" || entry.type === "reset",
