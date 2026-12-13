@@ -50,6 +50,7 @@ import {
 import type { ChatHost, ChatSendSubmitOptions } from "./chat-send-contract.ts";
 import { deliverChatQueueItem } from "./chat-send-delivery.ts";
 import { sendDetachedCommandMessage } from "./chat-send-detached-command.ts";
+import { sendDictationAudio } from "./chat-send-dictation.ts";
 import {
   canSendVolatileQueueItem,
   reconnectSafeQueuedSendState,
@@ -134,6 +135,21 @@ export async function handleSendChat(
   const previousGoalDraftMode = host.chatGoalDraftMode;
   let intent = opts?.intent;
   const rawMessage = messageOverride ?? host.chatMessage;
+  const audio = opts?.dictationAudio;
+  if (
+    audio !== undefined &&
+    (!audio ||
+      messageOverride != null ||
+      opts?.intent ||
+      opts?.widgetPrompt ||
+      opts?.recoveryRunId ||
+      opts?.resumeQueuedMessageEditId ||
+      host.chatAttachments.length ||
+      rawMessage.trimStart().startsWith("/"))
+  ) {
+    setChatError(host, t("chat.composer.dictationAudioBlocked"));
+    return false;
+  }
   const draftMentions = messageOverride == null ? previousMentions : opts?.mentionsOverride;
   const attachmentsToSend = snapshotChatAttachments(
     messageOverride == null ? host.chatAttachments : (opts?.attachmentsOverride ?? []),
@@ -584,6 +600,46 @@ export async function handleSendChat(
     const sendState = pendingSettings ? "waiting-model" : reconnectSafeQueuedSendState(host);
     const queuedText = trimHumanMentions(quotedMessage, effectiveMentions);
     if (!queuedText.text && !deliveredAttachments.length) {
+      return;
+    }
+    if (
+      audio &&
+      (pendingSettings ||
+        applyRunPolicy ||
+        isChatBusy(host) ||
+        sendState !== "waiting-idle" ||
+        host.chatLoading ||
+        (host.currentSessionId && host.currentSessionId.trim() === host.reconnectResumeSessionId) ||
+        host.chatQueue.length ||
+        deliveredAttachments.length ||
+        queuedText.text !== rawMessage.trim())
+    ) {
+      setChatError(host, t("chat.composer.dictationAudioBlocked"));
+      return;
+    }
+    // Neither the durable nor the volatile outbox can replay this one-shot recording.
+    if (audio) {
+      accepted = await sendDictationAudio(
+        host,
+        {
+          message: queuedText.text,
+          dictationAudio: audio,
+          mentions: queuedText.mentions,
+          workContext,
+          appContext,
+          replyToId,
+          expectedLeafEntryId:
+            expectedLeafEntryId === undefined && submittedSessionId ? null : expectedLeafEntryId,
+          sessionId: submittedSessionId ?? undefined,
+          runId: generateUUID(),
+          ...submitGuardOptions.scope,
+        },
+        submissionOwnerIsCurrent,
+      );
+      if (accepted && submissionOwnerIsCurrent() && submittedConnectionIsCurrent()) {
+        clearComposer("none");
+        scheduleChatScroll(host, true, true, { source: "manual" });
+      }
       return;
     }
     const admission = captureChatOutboxAdmission(host, host.sessionKey);

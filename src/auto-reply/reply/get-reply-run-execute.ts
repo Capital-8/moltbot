@@ -516,6 +516,7 @@ export async function executePreparedReplyRun(
       }),
       onOperationAdmitted: opts?.onReplyOperationAdmitted,
       internalEventExecution: opts?.internalEventExecution,
+      takeDictationAudio: opts?.takeDictationAudio,
       providerReviewAcknowledgment: opts?.providerReviewAcknowledgment,
       agentId,
       agentDir,
@@ -580,7 +581,9 @@ export async function executePreparedReplyRun(
       provider,
       model,
       requestedRouteResolution,
-      modelSelectionLocked: preparedSessionState.sessionEntry?.modelSelectionLocked === true,
+      modelSelectionLocked:
+        Boolean(opts?.takeDictationAudio) ||
+        preparedSessionState.sessionEntry?.modelSelectionLocked === true,
       hasSessionModelOverride: runHasSessionModelOverride,
       modelOverrideSource: runHasSessionModelOverride ? runModelOverrideSource : undefined,
       hasAutoFallbackProvenance: runHasAutoFallbackProvenance || undefined,
