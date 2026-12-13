@@ -239,15 +239,16 @@ export async function runAcpHarnessAttempt(params: {
     steerGate = next;
     steerGateDecided.resolve();
   };
-  const waitForSteerGate = async (options: Parameters<ActiveRunInjection["queueMessage"]>[1]) => {
+  const waitForSteerGate = async (
+    options: Parameters<ActiveRunInjection["queueMessage"]>[1],
+    deadline: AbortSignal | undefined,
+  ) => {
     if (steerGate !== "pending") {
       return;
     }
     const stop = AbortSignal.any([
       ...(options?.abortSignal ? [options.abortSignal] : []),
-      ...(options?.deliveryTimeoutMs !== undefined
-        ? [AbortSignal.timeout(options.deliveryTimeoutMs)]
-        : []),
+      ...(deadline ? [deadline] : []),
     ]);
     stop.throwIfAborted();
     const { promise, reject } = Promise.withResolvers<never>();
@@ -268,13 +269,18 @@ export async function runAcpHarnessAttempt(params: {
     prepareCurrent?: () => Promise<void>,
   ) => {
     let result: { transcriptCommit: "unconfirmed"; errorMessage: string } | undefined;
+    const deadline =
+      options?.deliveryTimeoutMs !== undefined
+        ? AbortSignal.timeout(Math.max(1, options.deliveryTimeoutMs))
+        : undefined;
     try {
-      await waitForSteerGate(options);
+      await waitForSteerGate(options, deadline);
       await prepareCurrent?.();
+      deadline?.throwIfAborted();
       if (!steerTurn || !canSteer()) {
         throw new Error(`${params.label} is not accepting input for this turn`);
       }
-      await runtime.steerTurn({
+      const submission = runtime.steerTurn({
         handle: steerTurn.handle,
         requestId: steerTurn.requestId,
         text: buildCurrentInboundPrompt({
@@ -287,6 +293,26 @@ export async function runAcpHarnessAttempt(params: {
           assertCurrent();
         },
       });
+      if (deadline) {
+        const submitted = await racePromiseWithAbortSignal(submission, deadline).then(
+          () => true,
+          (error: unknown) => {
+            if (!deadline.aborted) {
+              throw error;
+            }
+            return false;
+          },
+        );
+        if (!submitted) {
+          submission.catch(() => {});
+          return {
+            transcriptCommit: "unconfirmed" as const,
+            errorMessage: `${params.label} did not confirm steered input before its delivery deadline`,
+          };
+        }
+      } else {
+        await submission;
+      }
       lastActivityAtMs = Date.now();
       options?.onQueueAccepted?.(true);
       const steered = options?.userTurnTranscriptRecorder;

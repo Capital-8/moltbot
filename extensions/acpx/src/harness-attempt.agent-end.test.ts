@@ -1868,6 +1868,73 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
       expect(injection?.isAvailable()).toBe(false);
     },
   );
+
+  it.each(["preparing", "submitting"] as const)(
+    "keeps the delivery deadline on a ready turn while %s",
+    async (stall) => {
+      let handle: Parameters<typeof setActiveEmbeddedRun>[1] | undefined;
+      vi.spyOn(
+        await import("openclaw/plugin-sdk/agent-harness-runtime"),
+        "setActiveEmbeddedRun",
+      ).mockImplementation((_sessionId, registered) => {
+        handle = registered;
+        return undefined as never;
+      });
+      const release = Promise.withResolvers<void>();
+      const runtime = Object.assign(makeRuntime(), {
+        getCapabilities: vi.fn(async () => ({ controls: [], steer: true })),
+        steerTurn: vi.fn(async (request: { assertActive?: () => void }) => {
+          request.assertActive?.();
+          if (stall === "submitting") {
+            await release.promise;
+          }
+        }),
+      });
+      const steered = makeRecorder();
+      const onQueueAccepted = vi.fn();
+      const onQueueSettled = vi.fn();
+      let outcome: unknown;
+      streamMock.consume.mockImplementation(async (params: { onPromptStarted: () => void }) => {
+        params.onPromptStarted();
+        outcome = await handle?.messageInjectionV2
+          ?.queueMessageAsync?.(
+            "late",
+            {
+              userTurnTranscriptRecorder: steered,
+              onQueueAccepted,
+              onQueueSettled,
+              deliveryTimeoutMs: 10,
+            },
+            {
+              assertCurrent: () => {},
+              prepareCurrent: async () => {
+                if (stall === "preparing") {
+                  await new Promise((resolve) => {
+                    setTimeout(resolve, 50);
+                  });
+                }
+              },
+              compatAssertCurrent: () => {},
+            },
+            "source-bound",
+          )
+          .catch(() => "rejected");
+        release.resolve();
+        return { sawOutput: true, terminalStatus: "completed" };
+      });
+      expect((await runAttempt(makeInput(), runtime)).terminal).toEqual({ kind: "ok" });
+      if (stall === "preparing") {
+        expect(outcome).toBe("rejected");
+        expect(runtime.steerTurn).not.toHaveBeenCalled();
+      } else {
+        expect(outcome).toMatchObject({ transcriptCommit: "unconfirmed" });
+        expect(runtime.steerTurn).toHaveBeenCalledOnce();
+      }
+      expect(onQueueAccepted).not.toHaveBeenCalled();
+      expect(onQueueSettled).toHaveBeenCalledOnce();
+      expect(steered.persistApproved).not.toHaveBeenCalled();
+    },
+  );
 });
 
 it.each([
