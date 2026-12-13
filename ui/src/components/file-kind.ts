@@ -1,3 +1,5 @@
+import { shortestSuffixLabels } from "../lib/shortest-suffix-labels.ts";
+
 // Shared glyph categories for file previews and Markdown file links.
 export type FileKind =
   | "skill"
@@ -84,11 +86,6 @@ export function fileKindForPath(path: string): FileKind {
   return FILE_KIND_BY_EXTENSION.get(extension) ?? "file";
 }
 
-type SuffixTrieNode = {
-  pathCount: number;
-  children: Map<string, SuffixTrieNode>;
-};
-
 /**
  * Shortest unambiguous label per path: the basename alone when it is unique
  * among the supplied paths, otherwise the smallest trailing run of segments
@@ -99,35 +96,8 @@ export function shortestFileLabels(paths: readonly string[]): Map<string, string
   const unique = [...new Set(paths)];
   // The leading empty segment distinguishes absolute paths from matching relative paths.
   const segmentsByPath = new Map(unique.map((path) => [path, path.split(PATH_SEPARATOR_RE)]));
-  // A reversed-segment trie keeps suffix resolution linear in total path length.
-  const suffixTrie: SuffixTrieNode = { pathCount: 0, children: new Map() };
-  for (const segments of segmentsByPath.values()) {
-    let node = suffixTrie;
-    for (let i = segments.length - 1; i >= 0; i--) {
-      const segment = segments[i]!;
-      let child = node.children.get(segment);
-      if (!child) {
-        child = { pathCount: 0, children: new Map() };
-        node.children.set(segment, child);
-      }
-      node = child;
-      node.pathCount += 1;
-    }
-  }
-  const labels = new Map<string, string>();
-  for (const [path, segments] of segmentsByPath) {
-    let node = suffixTrie;
-    let depth = segments.length;
-    for (let candidate = 1; candidate <= segments.length; candidate++) {
-      node = node.children.get(segments[segments.length - candidate]!) ?? node;
-      if (node.pathCount === 1 || candidate === segments.length) {
-        depth = candidate;
-        break;
-      }
-    }
-    // Render the suffix with the separator the path itself used so a Windows
-    // path never reads as a POSIX one.
-    labels.set(path, segments.slice(-depth).join(path.includes("\\") ? "\\" : "/"));
-  }
-  return labels;
+  return shortestSuffixLabels(segmentsByPath, (path, segments, depth) => {
+    const suffix = depth === undefined ? segments : segments.slice(-depth);
+    return suffix.join(path.includes("\\") ? "\\" : "/");
+  });
 }

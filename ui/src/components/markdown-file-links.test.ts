@@ -215,6 +215,19 @@ it.each<[string, ...Partial<ReturnType<typeof linkInfo>[number]>[]]>([
   expect(linkInfo(input)).toMatchObject(expected);
 });
 
+it("keeps empty file segments and renders even ambiguous full paths with their separator", () => {
+  const expected = new Map([
+    ["src/a.ts", "src/a.ts"],
+    ["/src/a.ts", "/src/a.ts"],
+    ["src//a.ts", "/a.ts"],
+    ["C:\\lib/b.ts", "C:\\lib\\b.ts"],
+    ["C:/lib/b.ts", "C:/lib/b.ts"],
+    ["\\\\server\\share\\c.ts", "share\\c.ts"],
+    ["other/c.ts", "other/c.ts"],
+  ]);
+  expect(shortestFileLabels([...expected.keys(), "other/c.ts"])).toEqual(expected);
+});
+
 it("keeps per-path lookup cost linear as path count grows (performance contract)", () => {
   // Detect the former O(n²) rescan without wall-clock timing.
   const countMapLookups = (pathCount: number): number => {
