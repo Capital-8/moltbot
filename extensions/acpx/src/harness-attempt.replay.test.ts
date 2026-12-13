@@ -1,11 +1,11 @@
 import type { AgentHarnessAttemptParamsV2 } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { resetGlobalHookRunner } from "openclaw/plugin-sdk/hook-runtime";
 import { runInHarnessToolAuthorityForTest } from "openclaw/plugin-sdk/plugin-test-runtime";
-import { resolveStorePath } from "openclaw/plugin-sdk/session-store-runtime";
+import { resolveStorePath, upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
+import { appendSessionTranscriptMessageByIdentity } from "openclaw/plugin-sdk/session-transcript-runtime";
+import { appendSqliteSessionTranscriptEventForTest } from "openclaw/plugin-sdk/sqlite-runtime-testing";
 import { createOpenClawTestState, type OpenClawTestState } from "openclaw/plugin-sdk/test-state";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { upsertSessionEntryCore } from "../../../src/config/sessions/session-accessor.js";
-import { replaceTranscriptEvents } from "../../../src/config/sessions/session-accessor.sqlite-transcript-write.test-support.js";
 import { runAcpHarnessAttempt } from "./harness-attempt.js";
 import type { CompleteAcpRuntime } from "./runtime-proxy.js";
 
@@ -19,8 +19,6 @@ vi.mock("openclaw/plugin-sdk/session-transcript-runtime", async (importOriginal)
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/session-transcript-runtime")>()),
   appendSessionTranscriptMessageByIdentityStrict: transcriptMock.appendStrict,
 }));
-
-const INTERRUPTED_REQUEST = "u1:acp:interrupted";
 
 let state: OpenClawTestState;
 beforeEach(async () => {
@@ -39,78 +37,113 @@ afterEach(async () => {
   await state.cleanup();
 });
 
-let clock = 0;
-function input(id: string, parentId: string | null, content: string, runId: string) {
-  clock += 1;
+type Step =
+  | { kind: "user"; name: string; text: string; runId: string; steerTargetRunId?: string }
+  | { kind: "assistant"; name: string; text: string; key: (request: string) => string }
+  | { kind: "compaction"; firstKept: string };
+
+const input = (name: string, text: string, runId: string): Step => ({
+  kind: "user",
+  name,
+  text,
+  runId,
+});
+const steer = (name: string, text: string, steerTargetRunId: string): Step => ({
+  kind: "user",
+  name,
+  text,
+  runId: `${name}-run`,
+  steerTargetRunId,
+});
+const reply = (name: string, text: string, key: (request: string) => string): Step => ({
+  kind: "assistant",
+  name,
+  text,
+  key,
+});
+const compaction = (firstKept: string): Step => ({ kind: "compaction", firstKept });
+
+function messageFor(
+  step: Exclude<Step, { kind: "compaction" }>,
+  request: string,
+  timestamp: number,
+) {
+  if (step.kind === "user") {
+    return {
+      role: "user",
+      content: step.text,
+      timestamp,
+      idempotencyKey: `${step.runId}:user`,
+      ...(step.steerTargetRunId ? { __openclaw: { steerTargetRunId: step.steerTargetRunId } } : {}),
+    };
+  }
   return {
-    type: "message",
-    id,
-    parentId,
-    timestamp: new Date(clock).toISOString(),
-    message: { role: "user", content, timestamp: clock, idempotencyKey: `${runId}:user` },
+    role: "assistant",
+    content: [{ type: "text", text: step.text }],
+    api: "acp",
+    provider: "acpx",
+    model: "test-model",
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+    stopReason: "stop",
+    timestamp,
+    idempotencyKey: step.key(request),
   };
 }
 
-function steer(id: string, parentId: string, content: string, targetRunId: string) {
-  const entry = input(id, parentId, content, `${id}-run`);
-  return { ...entry, message: { ...entry.message, __openclaw: { steerTargetRunId: targetRunId } } };
-}
-
-function reply(id: string, parentId: string, text: string, idempotencyKey: string) {
-  clock += 1;
-  return {
-    type: "message",
-    id,
-    parentId,
-    timestamp: new Date(clock).toISOString(),
-    message: {
-      role: "assistant",
-      content: [{ type: "text", text }],
-      api: "acp",
-      provider: "acpx",
-      model: "test-model",
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
-      stopReason: "stop",
-      timestamp: clock,
-      idempotencyKey,
-    },
-  };
-}
-
-function compaction(id: string, parentId: string, firstKeptEntryId: string) {
-  clock += 1;
-  return {
-    type: "compaction",
-    id,
-    parentId,
-    timestamp: new Date(clock).toISOString(),
-    summary: "SUMMARY of earlier context",
-    firstKeptEntryId,
-    tokensBefore: 100,
-  };
-}
-
-async function resumeAfterInterruptedRequest(events: object[]) {
+let sessionCount = 0;
+async function resumeAfterInterruptedRequest(steps: Step[]) {
   const agentId = "agent-1";
-  const sessionId = `replay-${clock}`;
+  sessionCount += 1;
+  const sessionId = `replay-${sessionCount}`;
   const scope = {
     agentId,
     sessionId,
     sessionKey: `agent:agent-1:${sessionId}`,
     storePath: resolveStorePath(undefined, { agentId }),
   };
-  await upsertSessionEntryCore(scope, { sessionId, updatedAt: 1 });
-  await replaceTranscriptEvents(scope, [
-    { type: "session", id: sessionId, version: 3, cwd: state.workspaceDir },
-    ...events,
-  ] as never);
-  const current = events.at(-1) as { id: string };
+  await upsertSessionEntry({ ...scope, entry: { sessionId, updatedAt: 1 } });
+  await appendSqliteSessionTranscriptEventForTest({
+    ...scope,
+    event: { type: "session", id: sessionId, version: 3, cwd: state.workspaceDir },
+  });
+  const ids = new Map<string, string>();
+  let request = "";
+  let timestamp = 0;
+  for (const step of steps) {
+    timestamp += 1;
+    if (step.kind === "compaction") {
+      await appendSqliteSessionTranscriptEventForTest({
+        ...scope,
+        event: {
+          type: "compaction",
+          id: `compaction-${timestamp}`,
+          parentId: [...ids.values()].at(-1) ?? null,
+          timestamp: new Date(timestamp).toISOString(),
+          summary: "SUMMARY of earlier context",
+          firstKeptEntryId: ids.get(step.firstKept),
+          tokensBefore: 100,
+        },
+      });
+      continue;
+    }
+    const appended = await appendSessionTranscriptMessageByIdentity({
+      ...scope,
+      message: messageFor(step, request, timestamp),
+      now: timestamp,
+    });
+    if (!appended) {
+      throw new Error(`${step.name} was not appended`);
+    }
+    ids.set(step.name, appended.messageId);
+    request ||= `${appended.messageId}:acp:interrupted`;
+  }
+  const current = ids.get("current") ?? "";
   const runtime = {
     advertisesHttpMcp: vi.fn(async () => false),
     getCapabilities: vi.fn(async () => ({ controls: [], steer: true })),
     getStatus: vi.fn(async () => ({
       models: { currentModelId: "test-model" },
-      lastRequestId: INTERRUPTED_REQUEST,
+      lastRequestId: request,
     })),
     setModel: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
@@ -142,7 +175,7 @@ async function resumeAfterInterruptedRequest(events: object[]) {
     userTurnTranscriptRecorder: {
       hasPersisted: () => persisted,
       isBlocked: () => false,
-      getAdmissionReceipt: () => ({ entryId: current.id }),
+      getAdmissionReceipt: () => ({ entryId: current }),
       persistApproved: vi.fn(async () => {
         persisted = true;
       }),
@@ -167,12 +200,12 @@ async function resumeAfterInterruptedRequest(events: object[]) {
 
 it("does not resend steers the interrupted request received", async () => {
   const count = await resumeAfterInterruptedRequest([
-    input("u1", null, "ORIGINAL review the change", "run-0"),
-    reply("a1", "u1", "PARTIAL looking", `${INTERRUPTED_REQUEST}:acp:tool:t1:call`),
-    steer("u2", "a1", "STEER also check the tests", "run-0"),
-    input("u3", "u2", "MISSED-BEFORE queued note", "run-3"),
-    input("u5", "u3", "MISSED-AFTER later note", "run-5"),
-    input("u6", "u5", "CURRENT question", "run-current"),
+    input("original", "ORIGINAL review the change", "run-0"),
+    reply("partial", "PARTIAL looking", (request) => `${request}:acp:tool:t1:call`),
+    steer("steer", "STEER also check the tests", "run-0"),
+    input("before", "MISSED-BEFORE queued note", "run-3"),
+    input("after", "MISSED-AFTER later note", "run-5"),
+    input("current", "CURRENT question", "run-current"),
   ]);
   expect(count("STEER")).toBe(0);
   expect(count("ORIGINAL")).toBe(0);
@@ -183,12 +216,12 @@ it("does not resend steers the interrupted request received", async () => {
 
 it("keeps the compaction cut when the received steer was its first kept entry", async () => {
   const count = await resumeAfterInterruptedRequest([
-    input("u1", null, "ORIGINAL review the change", "run-0"),
-    steer("u2", "u1", "STEER also check the tests", "run-0"),
-    input("u3", "u2", "MISSED-BEFORE queued note", "run-3"),
-    compaction("c4", "u3", "u2"),
-    input("u5", "c4", "MISSED-AFTER later note", "run-5"),
-    input("u6", "u5", "CURRENT question", "run-current"),
+    input("original", "ORIGINAL review the change", "run-0"),
+    steer("steer", "STEER also check the tests", "run-0"),
+    input("before", "MISSED-BEFORE queued note", "run-3"),
+    compaction("steer"),
+    input("after", "MISSED-AFTER later note", "run-5"),
+    input("current", "CURRENT question", "run-current"),
   ]);
   expect(count("STEER")).toBe(0);
   expect(count("ORIGINAL")).toBe(0);
@@ -200,12 +233,12 @@ it("keeps the compaction cut when the received steer was its first kept entry", 
 
 it("replays steers another turn or agent received", async () => {
   const count = await resumeAfterInterruptedRequest([
-    input("u1", null, "ORIGINAL review the change", "run-0"),
-    reply("a1", "u1", "FALLBACK answered", "run-0:fallback:assistant"),
-    steer("u2", "a1", "STEER-FALLBACK sent to the fallback", "run-0"),
-    input("u3", "u2", "OTHER-TURN on another agent", "run-3"),
-    steer("u4", "u3", "STEER-OTHER sent to that turn", "run-3"),
-    input("u6", "u4", "CURRENT question", "run-current"),
+    input("original", "ORIGINAL review the change", "run-0"),
+    reply("fallback", "FALLBACK answered", () => "run-0:fallback:assistant"),
+    steer("steer-fallback", "STEER-FALLBACK sent to the fallback", "run-0"),
+    input("other", "OTHER-TURN on another agent", "run-3"),
+    steer("steer-other", "STEER-OTHER sent to that turn", "run-3"),
+    input("current", "CURRENT question", "run-current"),
   ]);
   expect(count("FALLBACK answered")).toBe(1);
   expect(count("STEER-FALLBACK")).toBe(1);
