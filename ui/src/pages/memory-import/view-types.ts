@@ -5,29 +5,6 @@ import type {
 import type { GatewayAgentRow } from "../../../../src/shared/session-types.js";
 import type { hasOperatorAdminAccess } from "../../app/operator-access.ts";
 
-export type SessionBackfillGatewayResult = {
-  days: number;
-  candidates: number;
-  perDay: Array<{ day: string; candidateCount: number; sample: string[] }>;
-  staged: number;
-  truncated?: boolean;
-  legacyProgress?: Array<{ source: string; firstLine: number; count: number }>;
-  cursor?: { advanced: boolean; exhausted: boolean; hasMore: boolean };
-};
-
-export type SessionBackfillProgress = {
-  days: number;
-  candidates: number;
-  staged: number;
-  complete: boolean;
-  hasLegacyMatches?: boolean;
-};
-
-export type SessionBackfillRollbackResult = {
-  removedDiaryEntries: number;
-  removedStagedEntries: number;
-};
-
 export type MemoryImportViewProps = {
   connected: boolean;
   canAdmin: boolean;
@@ -36,7 +13,6 @@ export type MemoryImportViewProps = {
   selectedAgentId: string | null;
   plan: MigrationsMemoryPlanResult | null;
   readPlan: () => MigrationsMemoryPlanResult | null;
-  readPreview: () => SessionBackfillGatewayResult | null;
   readScope: object;
   loading: boolean;
   error: string | null;
@@ -45,13 +21,6 @@ export type MemoryImportViewProps = {
   applyingProviderId: string | null;
   pendingProviderId: string | null;
   lastResults: Record<string, MigrationsMemoryApplyResult>;
-  backfillAvailable: boolean;
-  backfillFrom: string;
-  backfillTo: string;
-  backfillBusy: "preview" | "apply" | "rollback" | null;
-  backfillProgress: SessionBackfillProgress | null;
-  backfillRollbackResult: SessionBackfillRollbackResult | null;
-  backfillRollbackPending: boolean;
   onSelectAgent: (agentId: string) => void;
   onReplaceExisting: (enabled: boolean) => void;
   onRefresh: () => void;
@@ -59,11 +28,4 @@ export type MemoryImportViewProps = {
   onRequestImport: (providerId: string) => void;
   onConfirmImport: () => void;
   onCancelImport: () => void;
-  onBackfillFromChange: (value: string) => void;
-  onBackfillToChange: (value: string) => void;
-  onBackfillPreview: () => void;
-  onBackfillApply: () => void;
-  onBackfillRollbackRequest: () => void;
-  onBackfillRollbackConfirm: () => void;
-  onBackfillRollbackCancel: () => void;
 };

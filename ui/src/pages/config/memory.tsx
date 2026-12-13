@@ -157,9 +157,7 @@ type MemoryViewProps = {
   canImportMemory: boolean;
   overview: JSX.Element;
   memories: JSX.Element;
-  dreams: JSX.Element;
   editor: JSX.Element;
-  dreamingSettings: JSX.Element;
 };
 
 const MEMORY_PANEL_ID = "memory-settings-panel";
@@ -412,7 +410,6 @@ function SettingsTab(props: MemoryViewProps) {
       </div>
       {props.editor}
       <div class="settings-page">
-        {props.dreamingSettings}
         <SettingsSection title={t("memoryPage.import.title")}>
           {props.canImportMemory ? (
             <SettingsLinkRow
@@ -460,7 +457,6 @@ export function Memory(props: MemoryViewProps) {
               tabs={[
                 { value: "overview", label: t("memoryPage.tabs.overview") },
                 { value: "memories", label: t("memoryPage.tabs.memories") },
-                { value: "dreams", label: t("memoryPage.tabs.dreams") },
                 { value: "settings", label: t("memoryPage.tabs.settings") },
               ]}
               ariaLabel={t("memoryPage.tablistLabel")}
@@ -474,8 +470,6 @@ export function Memory(props: MemoryViewProps) {
             props.overview
           ) : props.activeTab === "memories" ? (
             props.memories
-          ) : props.activeTab === "dreams" ? (
-            props.dreams
           ) : (
             <SettingsTab {...props} />
           )}

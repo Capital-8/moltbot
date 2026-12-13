@@ -1363,7 +1363,7 @@ const startupEnglish = {
     attachmentPrompt: "What would you like to do with these files?",
     categories: { navigation: "Navigation" },
   },
-  dreaming: {},
+  memoryWikiPanel: {},
   modelProviders: {},
   searchPage: {},
   usage: {
