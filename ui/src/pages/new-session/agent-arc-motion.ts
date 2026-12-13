@@ -180,7 +180,7 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
     if (best !== litI) {
       setLit(best);
     }
-    let moving = now <= settling || timers.length > 0;
+    let moving = now < settling || timers.length > 0;
     seated.forEach((n, index) => {
       if (n.next && now >= n.at) {
         n.base = n.next;
@@ -265,7 +265,14 @@ export function createAgentArcMotion(options: AgentArcMotionOptions): AgentArcMo
     seated = [];
     faces.forEach((n) => {
       n.off = offOf(n.i);
-      if (touch || Math.abs(n.off) <= 2 || n.p.o > 0 || n.base.o > 0 || (n.next?.o ?? 0) > 0) {
+      if (
+        touch ||
+        reduced ||
+        Math.abs(n.off) <= 2 ||
+        n.p.o > 0 ||
+        n.base.o > 0 ||
+        (n.next?.o ?? 0) > 0
+      ) {
         seated.push(n);
       } else if (n.el.style.visibility !== "hidden") {
         n.el.style.visibility = "hidden";
