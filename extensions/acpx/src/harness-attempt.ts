@@ -288,6 +288,9 @@ export async function runAcpHarnessAttempt(params: {
           assertActive();
           assertCurrent();
           deadline?.throwIfAborted();
+          if (!canSteer()) {
+            throw new Error(`${params.label} is not accepting input for this turn`);
+          }
           submitting = true;
         },
       });

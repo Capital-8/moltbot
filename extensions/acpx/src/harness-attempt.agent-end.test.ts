@@ -1941,6 +1941,70 @@ describe("runAcpHarnessAttempt host liveness and continuations", () => {
       expect(steered.persistApproved).not.toHaveBeenCalled();
     },
   );
+
+  it("withdraws a steer whose delegate lookup outlasts the final source reply", async () => {
+    let handle: Parameters<typeof setActiveEmbeddedRun>[1] | undefined;
+    vi.spyOn(
+      await import("openclaw/plugin-sdk/agent-harness-runtime"),
+      "setActiveEmbeddedRun",
+    ).mockImplementation((_sessionId, registered) => {
+      handle = registered;
+      return undefined as never;
+    });
+    const delivered = new AbortController();
+    toolsMock.open.mockResolvedValue({ ...loopback(), finalSourceReplySignal: delivered.signal });
+    toolsMock.close.mockResolvedValue({ didDeliverSourceReplyViaMessageTool: true });
+    const lookup = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const runtime = Object.assign(toolsRuntime(), {
+      getCapabilities: vi.fn(async () => ({ controls: [], steer: true })),
+      steerTurn: vi.fn(async (request: { text: string; assertActive?: () => void }) => {
+        await lookup.promise;
+        request.assertActive?.();
+        sent.push(request.text);
+      }),
+    });
+    const onQueueAccepted = vi.fn();
+    let outcome: unknown;
+    streamMock.consume.mockImplementation(
+      async ({
+        turn,
+        onPromptStarted,
+      }: {
+        turn: { signal?: AbortSignal };
+        onPromptStarted: () => void;
+      }) => {
+        onPromptStarted();
+        const queued = handle?.messageInjectionV2
+          ?.queueMessageAsync?.(
+            "after the reply",
+            { onQueueAccepted },
+            {
+              assertCurrent: () => {},
+              prepareCurrent: async () => {},
+              compatAssertCurrent: () => {},
+            },
+            "source-bound",
+          )
+          .catch(() => "rejected");
+        await vi.waitFor(() => expect(runtime.steerTurn).toHaveBeenCalledOnce());
+        delivered.abort();
+        lookup.resolve();
+        outcome = await queued;
+        await new Promise<void>((resolve) => {
+          if (turn.signal?.aborted) {
+            resolve();
+          }
+          turn.signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { sawOutput: true, terminalStatus: "cancelled" };
+      },
+    );
+    expect((await runToolsTurn(makeInput(), runtime)).terminal.kind).toBe("ok");
+    expect(outcome).toBe("rejected");
+    expect(sent).toEqual([]);
+    expect(onQueueAccepted).not.toHaveBeenCalled();
+  });
 });
 
 it.each([
