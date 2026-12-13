@@ -91,6 +91,7 @@ export async function runAdmittedUpdate(
           prepared.controlPlaneUpdateSentinelMeta?.completionOwner === "gateway-restart" ||
           undefined,
         installKind: prepared.installKind,
+        nodeOnlyTrial: prepared.nodeOnlyTrial,
         onAdmitted: async (admitted) => {
           admittedRun = admitted;
           admitted.executorFence = initializedFence;

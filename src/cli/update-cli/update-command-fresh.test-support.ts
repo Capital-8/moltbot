@@ -80,6 +80,7 @@ export function installFreshUpdateFixture() {
       shouldRestart: opts.restart !== false,
       requestedChannel: opts.channel === "stable" ? "stable" : null,
       devTarget: undefined,
+      nodeOnlyTrial: undefined,
       controlPlaneUpdateSentinelMeta: null,
       discoveredRoot: fixture.root,
       installKind: "package",
