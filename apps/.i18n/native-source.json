@@ -6536,6 +6536,7 @@
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.98ff0a205ca51067","source":"Collapsed"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.5936a4a11d4f206a","source":"Expanded"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.400ecf8ff04dbe70","source":"Preparing audio…"},
+    {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.573011054ba1de40","source":"Reasoning"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.eacbf13ebaf338a2","source":"Sending"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.9cd7d0e9b2f577d2","source":"Speaking…"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.08d2a68e51753488","source":"You"},
