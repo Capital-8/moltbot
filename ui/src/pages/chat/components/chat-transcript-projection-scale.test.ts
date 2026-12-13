@@ -288,8 +288,8 @@ describe("transcript projection", () => {
 
     publish("First");
     expect(projectRows).toHaveBeenCalledOnce();
+    await waitForSolid(() => expect(voice()).not.toBeNull());
     const row = voice()!;
-    expect(row).not.toBeNull();
     projectRows.mockClear();
     buildItems.mockClear();
     for (const fragment of [" second", " third", "."]) {
