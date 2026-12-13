@@ -87,8 +87,29 @@ const CONTAINED_HOST_OWNED_TOOLS = [
 ];
 const ACCOUNT_CHECK_REPLY = "⚠ Verification Required";
 
-function buildReplayMessages(entries: SessionEntry[], previousIndex: number, currentId?: string) {
-  const replay = entries.slice(previousIndex + 1).filter((entry) => entry.id !== currentId);
+function readOpenClawRunMarker(entry: SessionEntry | undefined, key: "runId" | "steerTargetRunId") {
+  if (entry?.type !== "message" || entry.message.role !== "user") {
+    return undefined;
+  }
+  const internal: unknown = Reflect.get(entry.message, "__openclaw");
+  const value: unknown =
+    internal && typeof internal === "object" ? Reflect.get(internal, key) : undefined;
+  return typeof value === "string" && value ? value : undefined;
+}
+
+function buildReplayMessages(
+  entries: SessionEntry[],
+  previousIndex: number,
+  currentId?: string,
+  steeredRunId?: string,
+) {
+  const replay = entries
+    .slice(previousIndex + 1)
+    .filter(
+      (entry) =>
+        entry.id !== currentId &&
+        (!steeredRunId || readOpenClawRunMarker(entry, "steerTargetRunId") !== steeredRunId),
+    );
   const first = replay[0];
   const boundary = replay.findLast(
     (entry) => entry.type === "compaction" || entry.type === "reset",
@@ -598,7 +619,14 @@ export async function runAcpHarnessAttempt(params: {
     const previous = (
       !lastRequestId && input.hostCapabilities.prepareBoundedSeed
         ? await input.hostCapabilities.prepareBoundedSeed({ assertCurrent: assertActive, signal })
-        : buildReplayMessages(entries, previousIndex, admission?.entryId)
+        : buildReplayMessages(
+            entries,
+            previousIndex,
+            admission?.entryId,
+            previousAssistantIndex < 0
+              ? readOpenClawRunMarker(entries[previousUserIndex], "runId")
+              : undefined,
+          )
     ).filter(
       (message) =>
         !admission?.idempotencyKey ||
