@@ -13,6 +13,7 @@ import { extractCompanionCommandQuestion } from "../../lib/chat/companion-questi
 import { resolveCurrentUserIdentity } from "../../lib/chat/current-user-identity.ts";
 import { trimHumanMentions } from "../../lib/chat/human-mentions.ts";
 import { outboxStorageScope } from "../../lib/chat/outbox-payload-store.runtime.ts";
+import { storedChatOutboxScopeKey } from "../../lib/chat/outbox-store-scope.ts";
 import { captureChatOutboxAdmission } from "../../lib/chat/outbox-store.ts";
 import { captureMcpAppContext } from "../../lib/mcp-app-context.ts";
 import { scopedAgentIdForSession, visibleSessionMatches } from "../../lib/sessions/navigation.ts";
@@ -50,7 +51,6 @@ import {
 import type { ChatHost, ChatSendSubmitOptions } from "./chat-send-contract.ts";
 import { deliverChatQueueItem } from "./chat-send-delivery.ts";
 import { sendDetachedCommandMessage } from "./chat-send-detached-command.ts";
-import { sendDictationAudio } from "./chat-send-dictation.ts";
 import {
   canSendVolatileQueueItem,
   reconnectSafeQueuedSendState,
@@ -61,6 +61,7 @@ import {
   acceptsChatAmbientContext,
   chatSendAdmissionHoldReason,
   chatSendHoldReason,
+  finishScopedChatSending,
   formatChatQueueAdmissionError,
   isChatResetCommand,
   chatOfflineQueueStorageError,
@@ -609,7 +610,6 @@ export async function handleSendChat(
         isChatBusy(host) ||
         sendState !== "waiting-idle" ||
         host.chatLoading ||
-        (host.currentSessionId && host.currentSessionId.trim() === host.reconnectResumeSessionId) ||
         host.chatQueue.length ||
         deliveredAttachments.length ||
         queuedText.text !== rawMessage.trim())
@@ -618,23 +618,50 @@ export async function handleSendChat(
       return;
     }
     if (audio) {
-      accepted = await sendDictationAudio(
-        host,
-        {
-          message: queuedText.text,
-          dictationAudio: audio,
-          mentions: queuedText.mentions,
-          workContext,
-          appContext,
-          replyToId,
-          expectedLeafEntryId:
-            expectedLeafEntryId === undefined && submittedSessionId ? null : expectedLeafEntryId,
-          sessionId: submittedSessionId ?? undefined,
-          runId: generateUUID(),
-          ...submitGuardOptions.scope,
-        },
-        submissionOwnerIsCurrent,
-      );
+      const scopeKey = storedChatOutboxScopeKey(submitGuardOptions.scope);
+      host.chatSendingScopeKey = scopeKey;
+      host.chatSending = true;
+      try {
+        const { sendDictationAudio } = await import("./chat-send-dictation.ts");
+        if (
+          !submittedConnectionIsCurrent() ||
+          !submissionOwnerIsCurrent() ||
+          !host.connected ||
+          host.gatewayWorkPaused ||
+          !host.chatSending ||
+          host.chatSendingScopeKey !== scopeKey ||
+          host.currentSessionId !== submittedSessionId ||
+          host.chatRunId ||
+          host.chatLoading
+        ) {
+          return;
+        }
+        accepted = await sendDictationAudio(
+          host,
+          {
+            message: queuedText.text,
+            dictationAudio: audio,
+            mentions: queuedText.mentions,
+            workContext,
+            appContext,
+            replyToId,
+            expectedLeafEntryId:
+              expectedLeafEntryId === undefined && submittedSessionId ? null : expectedLeafEntryId,
+            sessionId: submittedSessionId ?? undefined,
+            runId: generateUUID(),
+            ...submitGuardOptions.scope,
+          },
+          submissionOwnerIsCurrent,
+        );
+      } catch {
+        if (submissionOwnerIsCurrent() && submittedConnectionIsCurrent()) {
+          setChatError(host, t("chat.composer.dictationAudioBlocked"));
+        }
+      } finally {
+        if (submittedConnectionIsCurrent()) {
+          finishScopedChatSending(host, submitGuardOptions.scope);
+        }
+      }
       if (accepted && submissionOwnerIsCurrent() && submittedConnectionIsCurrent()) {
         clearComposer("none");
         scheduleChatScroll(host, true, true, { source: "manual" });
