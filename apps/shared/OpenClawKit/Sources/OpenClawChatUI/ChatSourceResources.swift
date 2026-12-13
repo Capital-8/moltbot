@@ -7,17 +7,20 @@ public struct OpenClawChatSourceContext: Hashable, Sendable {
     /// Percent-encoded mount shared by resource routing and dedicated-link matching.
     public let basePath: String
     public let publicOrigin: URL?
+    public let allowsEmbedScripts: Bool
     public let automaticallyFetchFavicons: Bool
 
     public init(
         gatewayURL: URL,
         basePath: String,
         publicOrigin: URL? = nil,
-        automaticallyFetchFavicons: Bool = false)
+        automaticallyFetchFavicons: Bool = false,
+        allowsEmbedScripts: Bool = false)
     {
         self.gatewayURL = gatewayURL
         self.basePath = basePath
         self.publicOrigin = publicOrigin
+        self.allowsEmbedScripts = allowsEmbedScripts
         self.automaticallyFetchFavicons = automaticallyFetchFavicons
     }
 }
@@ -148,7 +151,8 @@ public actor OpenClawChatSourceResources {
                 gatewayURL: gatewayURL,
                 basePath: controlUI?.basePath ?? "",
                 publicOrigin: config.runtimeConfig.gateway?.publicOrigin.flatMap(Self.publicOrigin),
-                automaticallyFetchFavicons: controlUI?.automaticallyFetchFavicons != false)
+                automaticallyFetchFavicons: controlUI?.automaticallyFetchFavicons != false,
+                embedSandbox: controlUI?.embedSandbox ?? "scripts")
         }
         let bootstrapBase = self.controlPageURL(gatewayURL: gatewayURL) ?? gatewayURL
         guard let url = Self.appendResourcePath("/control-ui-config.json", to: bootstrapBase),
@@ -163,7 +167,8 @@ public actor OpenClawChatSourceResources {
             if let snapshot = self.contextSnapshot(
                 gatewayURL: gatewayURL,
                 basePath: bootstrap.basePath,
-                automaticallyFetchFavicons: bootstrap.automaticallyFetchFavicons ?? false)
+                automaticallyFetchFavicons: bootstrap.automaticallyFetchFavicons ?? false,
+                embedSandbox: bootstrap.embedSandbox)
             {
                 return snapshot
             }
@@ -176,7 +181,8 @@ public actor OpenClawChatSourceResources {
         gatewayURL: URL,
         basePath: String,
         publicOrigin: URL? = nil,
-        automaticallyFetchFavicons: Bool) -> ContextSnapshot?
+        automaticallyFetchFavicons: Bool,
+        embedSandbox: String? = nil) -> ContextSnapshot?
     {
         guard let basePath = Self.normalizedBasePath(basePath) else { return nil }
         let controlPageURL = basePath.isEmpty ? self.controlPageURL(gatewayURL: gatewayURL) : nil
@@ -190,7 +196,8 @@ public actor OpenClawChatSourceResources {
                 gatewayURL: gatewayURL,
                 basePath: mount.isEmpty ? "" : "/" + mount,
                 publicOrigin: publicOrigin,
-                automaticallyFetchFavicons: automaticallyFetchFavicons),
+                automaticallyFetchFavicons: automaticallyFetchFavicons,
+                allowsEmbedScripts: embedSandbox == "scripts" || embedSandbox == "trusted"),
             resourceBaseURL: resourceBaseURL)
     }
 
@@ -256,6 +263,7 @@ public actor OpenClawChatSourceResources {
 
     private struct Bootstrap: Decodable {
         let basePath: String
+        let embedSandbox: String?
         let automaticallyFetchFavicons: Bool?
     }
 
@@ -274,6 +282,7 @@ public actor OpenClawChatSourceResources {
 
     private struct ControlUIConfig: Decodable {
         let basePath: String?
+        let embedSandbox: String?
         let automaticallyFetchFavicons: Bool?
     }
 }

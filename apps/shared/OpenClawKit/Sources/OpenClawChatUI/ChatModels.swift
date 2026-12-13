@@ -469,6 +469,7 @@ public struct OpenClawChatCanvasPreview: Codable, Hashable, Sendable {
     public let url: String?
     public let viewId: String?
     public let sandbox: String?
+    var mcpApp: AnyCodable?
 
     public var inlineWidgetPath: String? {
         guard self.kind == "canvas",
@@ -587,6 +588,7 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
         let truncated: Bool?
         let tokensBefore: Double?
         let tokensAfter: Double?
+        var catalogSource: Bool?
         var importedFrom: String?
         var senderIdentity: AnyCodable?
         var senderId: String?
@@ -818,7 +820,7 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
         self.steerTargetRunID = steerTargetRunID
         self.streamFallback = streamFallback
         self.activity = activity
-        self.content = Self.preparingLocalImages(content, for: role)
+        self.content = Self.preparingDisplayContent(content, for: role)
         self.timestamp = timestamp
         self.idempotencyKey = idempotencyKey
         self.toolCallId = toolCallId
@@ -941,16 +943,22 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
                     mimeType: mimeType,
                     fileName: (mediaPath as NSString).lastPathComponent)
             }
-        self.content = Self.preparingLocalImages(decodedContent + mediaAttachments + audioAttachments, for: self.role)
+        self.content = Self.preparingDisplayContent(
+            decodedContent + mediaAttachments + audioAttachments,
+            for: self.role,
+            catalogSource: decodedOpenClaw?.catalogSource == true)
         self.isTruncated = decodedOpenClaw?.truncated == true || decodedContent.contains { content in
             content.text?.contains(Self.transcriptTruncationMarker) == true
         }
     }
 
-    private static func preparingLocalImages(
-        _ content: [OpenClawChatMessageContent], for role: String) -> [OpenClawChatMessageContent]
+    private static func preparingDisplayContent(
+        _ content: [OpenClawChatMessageContent],
+        for role: String,
+        catalogSource: Bool = false) -> [OpenClawChatMessageContent]
     {
         #if os(iOS)
+        if role == "assistant", !catalogSource { return ChatMarkdownPreprocessor.projectYouTubeEmbeds(content) }
         if role.lowercased() == "user" {
             return content.map { item in
                 var item = item

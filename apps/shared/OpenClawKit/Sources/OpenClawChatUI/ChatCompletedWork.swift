@@ -632,7 +632,7 @@ extension OpenClawChatMessage {
     }
 
     private var hasWorkMedia: Bool {
-        self.content.contains { $0.isInlineAttachment || $0.preview?.inlineWidgetPath != nil }
+        self.content.contains { $0.isInlineAttachment || $0.preview?.isInlinePreview == true }
     }
 
     var hasWorkReplyContent: Bool {

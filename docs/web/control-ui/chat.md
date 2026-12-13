@@ -1620,15 +1620,16 @@ time in `start`, `t`, or `#t` is preserved; unrelated URL parameters are discard
 The dedicated card recognizes YouTube video URLs independently of
 `gateway.controlUi.allowExternalEmbedUrls`. It does not enable arbitrary nested
 iframes in `show_widget`. With `gateway.controlUi.embedSandbox: "strict"`, the card
-offers the watch link without loading a player. Other chat surfaces should use a
-regular YouTube link; the card is a Control UI feature, separate from native inline
-widgets. [Public conversation links](/web/urls#public-session-transcripts) show the
+offers the watch link without loading a player. In the iOS transcript, tapping the cover plays the video in the reply or opens
+YouTube when scripts are blocked. Without a cover, the title links to YouTube.
+Other chat surfaces should use a regular YouTube link. [Public conversation links](/web/urls#public-session-transcripts) show the
 video as a plain link without loading the player or thumbnail.
 
 Thumbnails load from `i.ytimg.com`, which contacts Google before playback. After
 activation, the player loads from `www.youtube-nocookie.com`. Its frame sends only
 the Control UI origin as the referrer, never the chat URL or query string; YouTube
-requires that origin to permit embedded playback. Direct video attachments and
+requires that origin to permit embedded playback. The iOS player identifies the
+app by its bundle ID instead; it does not send the Gateway address or credentials. Direct video attachments and
 HTML widget media keep their existing behavior.
 
 ## Session Details

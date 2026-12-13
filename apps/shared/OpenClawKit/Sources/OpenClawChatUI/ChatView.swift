@@ -1013,6 +1013,7 @@ extension OpenClawChatView {
                     sessionKey: viewModel.sessionKey,
                     artifactId: id)
             },
+            allowsYouTubePlayback: { [weak viewModel] in viewModel?.sourceLinkContext?.allowsEmbedScripts == true },
             displayImage: { [weak viewModel] id, variant, receive in
                 guard let viewModel, let transport = viewModel.transport as? any OpenClawChatImageTransport,
                       OpenClawChatMediaKind.image.acceptsManagedArtifactID(id) || OpenClawChatInboundMedia
