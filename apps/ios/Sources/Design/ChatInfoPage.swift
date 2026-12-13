@@ -114,9 +114,21 @@ struct ChatInfoPage: View {
                 self.header
                 self.actions
             }
-            if let environment = self.visit.environment {
+            let machine = self.visit.isProfile ? nil : ChatInfoMachine(session: self.session)
+            if self.visit.environment != nil || machine != nil {
                 ChatInfoSection("Environment") {
-                    ChatInfoEnvironmentRow(environment: environment, changes: self.visit.checkoutChanges)
+                    VStack(spacing: 0) {
+                        if let environment = self.visit.environment {
+                            ChatInfoEnvironmentRow(environment: environment, changes: self.visit.checkoutChanges)
+                        }
+                        if let machine {
+                            if self.visit.environment != nil { Divider().padding(.leading, 47) }
+                            ChatInfoMachineRow(
+                                machine: machine,
+                                current: { ChatInfoMachine(session: self.session) },
+                                disabled: self.disabled)
+                        }
+                    }
                 }
             }
             if let pullRequests = self.visit.pullRequests {
