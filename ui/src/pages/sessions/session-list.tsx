@@ -115,7 +115,12 @@ export function projectSessionList(
       continue;
     }
     nested.add(row.key);
-    subagents.set(root, [...(subagents.get(root) ?? []), row]);
+    const children = subagents.get(root);
+    if (children) {
+      children.push(row);
+    } else {
+      subagents.set(root, [row]);
+    }
   }
   const roots = rows.filter((row) => !nested.has(row.key));
   const pinned = roots.filter((row) => row.pinned === true);
