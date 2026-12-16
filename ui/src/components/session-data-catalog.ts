@@ -28,6 +28,7 @@ import {
   preserveExpandedCatalogHost,
   refetchExpandedSessionCatalogPages,
   sessionCatalogRequestError,
+  sessionStatusShowsCatalogs,
 } from "./app-sidebar-session-catalog-state.ts";
 import { bindAdoptedCatalogSession } from "./app-sidebar-session-catalogs.ts";
 import { sessionCatalogHostKey } from "./app-sidebar-session-types.ts";
@@ -78,6 +79,7 @@ export interface SessionCatalogDataOwner {
   readonly context: ApplicationContext;
   readonly isSessionDataHostConnected: boolean;
   readonly sessionCatalogRowsVisible: boolean;
+  readonly sidebarAgentsMode: "chip" | "roster";
   readonly sessionCatalogProfileRelation?: SessionCatalogProfileRelation;
   sessionCatalogs: SessionCatalog[];
   sessionCatalogRefreshStatus: PanelRefreshStatus;
@@ -92,6 +94,7 @@ export interface SessionCatalogDataOwner {
   requestSessionDataUpdate(): void;
   refreshSessionCatalogs(): Promise<void>;
   sessionCatalogIdsWithoutVisibleRows(): readonly string[];
+  sidebarSessionStatusFilter(): SidebarSessionStatusFilter;
 }
 
 interface SessionCatalogResetOwner extends SessionCatalogDataOwner {
@@ -170,11 +173,21 @@ export function areSessionCatalogsSettled(
   );
 }
 
-function visibleSessionCatalogClient(owner: SessionCatalogDataOwner): GatewayBrowserClient | null {
-  if (document.visibilityState === "hidden") {
-    return null;
-  }
-  return owner.sessionCatalogGatewayClient();
+function badgeCountsCatalogs(owner: SessionCatalogDataOwner): boolean {
+  return (
+    owner.sidebarAgentsMode === "chip" &&
+    sessionStatusShowsCatalogs(owner.sidebarSessionStatusFilter()) &&
+    (owner.context.unreadBadge?.active ?? false)
+  );
+}
+
+/** A covered window reads catalogs only while the Dock badge counts them. */
+function sessionCatalogsNeeded(owner: SessionCatalogDataOwner): boolean {
+  return document.visibilityState !== "hidden" || badgeCountsCatalogs(owner);
+}
+
+function neededSessionCatalogClient(owner: SessionCatalogDataOwner): GatewayBrowserClient | null {
+  return sessionCatalogsNeeded(owner) ? owner.sessionCatalogGatewayClient() : null;
 }
 
 function refreshSessionCatalogsInBackground(owner: SessionCatalogDataOwner): Promise<void> {
@@ -231,16 +244,24 @@ export function resolveSessionCatalogAgentId(owner: SessionCatalogDataOwner): st
 }
 
 export function scheduleSessionCatalogRefresh(owner: SessionCatalogDataOwner): void {
-  if (!visibleSessionCatalogClient(owner)) {
+  if (!neededSessionCatalogClient(owner)) {
     owner.sessionCatalogLive.cancelScheduledRefreshes();
     return;
   }
   owner.sessionCatalogLive.scheduleActivation(() => requestSessionCatalogRefresh(owner));
 }
 
+export function handleSessionCatalogPageActivation(owner: SessionCatalogDataOwner): void {
+  if (document.visibilityState !== "hidden" || !badgeCountsCatalogs(owner)) {
+    scheduleSessionCatalogRefresh(owner);
+  } else if (owner.sessionCatalogLive.retryDelayMs === 0) {
+    owner.sessionCatalogLive.cancelTimer();
+  }
+}
+
 function requestSessionCatalogRefresh(owner: SessionCatalogDataOwner): Promise<void> {
   return owner.sessionCatalogLive.requestRefresh({
-    visible: document.visibilityState !== "hidden",
+    needed: sessionCatalogsNeeded(owner),
     connected:
       owner.isSessionDataHostConnected &&
       owner.sessionCatalogAgentId !== null &&
@@ -253,7 +274,7 @@ function requestSessionCatalogRefresh(owner: SessionCatalogDataOwner): Promise<v
 export function updateSessionCatalogData(owner: SessionCatalogDataOwner): void {
   owner.synchronizeSessionScope();
   if (
-    !visibleSessionCatalogClient(owner) ||
+    !neededSessionCatalogClient(owner) ||
     owner.sessionCatalogLive.hasRequested ||
     owner.sessionCatalogLive.requestGeneration === owner.sessionScopeGeneration
   ) {
@@ -279,7 +300,7 @@ export function applySessionCatalogHostEvent(
   if (update.replay) {
     void replayFreshSessionCatalogHost(owner, update.replay);
   }
-  if (owner.sessionCatalogRowsVisible) {
+  if (owner.sessionCatalogRowsVisible || badgeCountsCatalogs(owner)) {
     owner.requestSessionDataUpdate();
   }
 }
@@ -325,7 +346,7 @@ async function replayFreshSessionCatalogHost(
     profileRelation: owner.sessionCatalogProfileRelation,
     pageDepths: owner.sessionCatalogPageDepths,
     isCurrent,
-    canRequestPage: () => isCurrent() && document.visibilityState !== "hidden",
+    canRequestPage: () => sessionCatalogsNeeded(owner),
   });
   if (isCurrent() && replayed?.hosts[0]) {
     replaceHost(replayed.hosts[0]);
@@ -352,7 +373,7 @@ export function applySessionCatalogContinuation(
 export async function refreshSessionCatalogs(owner: SessionCatalogDataOwner): Promise<void> {
   owner.synchronizeSessionScope();
   const agentId = owner.sessionCatalogAgentId;
-  const client = visibleSessionCatalogClient(owner);
+  const client = neededSessionCatalogClient(owner);
   if (!client || !agentId) {
     return;
   }
@@ -369,6 +390,7 @@ export async function refreshSessionCatalogs(owner: SessionCatalogDataOwner): Pr
     catalogs: () => owner.sessionCatalogs,
     pageDepths: owner.sessionCatalogPageDepths,
     connected: () => owner.isSessionDataHostConnected,
+    canRequestPage: () => sessionCatalogsNeeded(owner),
     withdrawPrevious: () => {
       owner.loadingMoreSessionCatalogIds = new Set();
       withdrawFreshSessionCatalogs(owner);
@@ -381,14 +403,14 @@ export async function refreshSessionCatalogs(owner: SessionCatalogDataOwner): Pr
     continueRefresh: async () => {
       const discoveryGeneration = owner.sessionScopeGeneration;
       const scope = owner.sessionCatalogLive.refreshScope;
-      const discoveryClient = visibleSessionCatalogClient(owner);
+      const discoveryClient = neededSessionCatalogClient(owner);
       if (!discoveryClient || !owner.isSessionDataHostConnected) {
         return;
       }
       while (
         discoveryGeneration === owner.sessionScopeGeneration &&
         scope === owner.sessionCatalogLive.refreshScope &&
-        discoveryClient === visibleSessionCatalogClient(owner) &&
+        discoveryClient === neededSessionCatalogClient(owner) &&
         owner.isSessionDataHostConnected
       ) {
         const hiddenIds = new Set(owner.sessionCatalogIdsWithoutVisibleRows());

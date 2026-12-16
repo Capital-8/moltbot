@@ -29,6 +29,7 @@ import {
   resolveUiDefaultAgentId,
   resolveUiSessionRowAgentId,
 } from "../lib/sessions/session-key.ts";
+import { nextSessionSnoozeWakeAt } from "../lib/sessions/session-snooze.ts";
 import {
   projectSidebarAgentSessionRows,
   SidebarAgentRowsStructure,
@@ -100,6 +101,8 @@ import {
   type SidebarRecentSession,
   type SidebarSessionSortMode,
   type SidebarSessionStatusFilter,
+  sidebarPinnedSessionRows,
+  type SidebarPinZone,
 } from "./app-sidebar-session-types.ts";
 import type { SessionAttention } from "./session-attention.ts";
 import { SessionDataOwner } from "./session-data.ts";
@@ -168,7 +171,7 @@ export abstract class AppSidebarSessionNavigationElement extends AppSidebarBase 
     if (this.admittedRoster?.context !== context) {
       this.admittedRoster = undefined;
     }
-    if (this.navigationVisible && this.navigationView === "sessions" && !this.contextualSidebar) {
+    if (!this.admittedRoster || this.sessionData.sessionLineageVisible) {
       // Live IDs are stable across activity updates. Restored cards can change independently.
       const lastIds = this.admittedRoster?.visibleIds;
       const cards = this.sidebarSnapshot?.cards;
@@ -891,6 +894,23 @@ export abstract class AppSidebarSessionNavigationElement extends AppSidebarBase 
     return this.sidebarAgentsMode === "roster"
       ? (this.rosterSessionSource?.result ?? null)
       : this.selectedAgentSessionResult();
+  }
+
+  listedPinRows(zone: SidebarPinZone, now = this.gatewayPinTime): SidebarRecentSession[] {
+    return sidebarPinnedSessionRows(zone, this.context.sessions.archiveVisibility, now);
+  }
+
+  /** When the Gateway should be asked again for a pin its list leaves out, on the Gateway clock. */
+  unlistedPinWakeAt(zone: SidebarPinZone, result: SessionsListResult): number | undefined {
+    const outside = zone.entries.flatMap((entry) => {
+      const row =
+        entry.type === "session" && !entry.rail ? zone.sessionRows.get(entry.key) : undefined;
+      return row && !row.archived && !result.sessions.some((listed) => listed.key === row.key)
+        ? [row]
+        : [];
+    });
+    const wake = nextSessionSnoozeWakeAt(outside, result.ts);
+    return wake === null || (result.activityExpiresAt ?? wake) < wake ? undefined : wake;
   }
 
   get gatewayPinTime(): number | undefined {

@@ -24,7 +24,6 @@ import type {
 } from "./app-sidebar-session-render-types.ts";
 import { renderChildSessionLoadError } from "./app-sidebar-session-row-render.tsx";
 import { renderSessionSection as SessionSection } from "./app-sidebar-session-section-render.tsx";
-import { sidebarPinnedSessionRows } from "./app-sidebar-session-types.ts";
 import { areSessionCatalogsSettled } from "./session-data-catalog.ts";
 
 function RosterLoadMore(props: {
@@ -194,42 +193,20 @@ function PinnedSessionSection(params: { host: SidebarSessionListHost }) {
     () => params.host.sessionData.wakeSidebarSessions(),
     () => {
       const { result, at } = sampled();
-      if (!result) {
-        return undefined;
-      }
-      const zone = params.host.sidebarZone();
-      const listed = new Set(result.sessions.map((row) => row.key));
-      const outside = zone.entries.flatMap((entry) => {
-        const row =
-          entry.type === "session" &&
-          !entry.rail &&
-          !listed.has(entry.key) &&
-          zone.sessionRows.get(entry.key);
-        return row && !row.archived ? [row] : [];
-      });
-      const wake = nextSessionSnoozeWakeAt(outside, result.ts);
-      if (
-        wake === null ||
-        (result.activityExpiresAt !== undefined && result.activityExpiresAt + 1 <= wake)
-      ) {
-        return undefined;
-      }
-      return Math.min(2_147_483_647, Math.max(0, wake - result.ts - (performance.now() - at)));
+      const wake = result && params.host.unlistedPinWakeAt(params.host.sidebarZone(), result);
+      return wake
+        ? Math.min(2_147_483_647, Math.max(0, wake - result!.ts - (performance.now() - at)))
+        : undefined;
     },
   );
   const section = createMemo((): RenderableSessionSection | undefined => {
     const host = params.host;
     const zone = host.sidebarZone();
-    const sessions = host.sessionDataContext?.sessions;
     const gatewayTime = host.gatewayPinTime;
     const now = gatewayTime ?? Date.now();
     const hasSnoozedPins =
       gatewayTime === undefined && nextSessionSnoozeWakeAt(zone.sessionRows.values(), now) !== null;
-    const rows = sidebarPinnedSessionRows(
-      zone,
-      (key) => sessions?.archiveVisibility(key),
-      hasSnoozedPins ? readVisibleTime(1_000) : now,
-    );
+    const rows = host.listedPinRows(zone, hasSnoozedPins ? readVisibleTime(1_000) : now);
     if (rows.length === 0) {
       return undefined;
     }

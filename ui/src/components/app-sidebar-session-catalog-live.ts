@@ -339,8 +339,8 @@ export class SessionCatalogLiveState {
     };
   }
 
-  schedule(delayMs: number, isConnected: boolean, refresh: () => void) {
-    if (document.visibilityState === "hidden" || !isConnected) {
+  schedule(delayMs: number, needed: boolean, refresh: () => void) {
+    if (!needed) {
       return;
     }
     this.cancelTimer();
@@ -351,12 +351,12 @@ export class SessionCatalogLiveState {
   }
 
   async requestRefresh(params: {
-    visible: boolean;
+    needed: boolean;
     connected: boolean;
     generation: number;
     refresh: () => Promise<void>;
   }) {
-    if (!params.visible || !params.connected) {
+    if (!params.needed || !params.connected) {
       return;
     }
     this.cancelTimer();
@@ -393,6 +393,7 @@ export async function refreshSessionCatalogsLive(params: {
   catalogs: () => SessionCatalog[];
   pageDepths: ReadonlyMap<string, number>;
   connected: () => boolean;
+  canRequestPage: () => boolean;
   withdrawPrevious: () => void;
   applyFinal: (catalogs: SessionCatalog[]) => void;
   continueRefresh: () => Promise<void>;
@@ -404,7 +405,11 @@ export async function refreshSessionCatalogsLive(params: {
     return;
   }
   if (live.retryDelayMs > 0) {
-    live.schedule(live.retryDelayMs, params.connected(), () => void params.refresh());
+    live.schedule(
+      live.retryDelayMs,
+      params.connected() && params.canRequestPage(),
+      () => void params.refresh(),
+    );
     return;
   }
   const { progressId } = live.beginRequest(generation);
@@ -435,14 +440,11 @@ export async function refreshSessionCatalogsLive(params: {
     do {
       const observed = params.catalogs();
       catalogs = await refetchExpandedSessionCatalogPages({
+        ...params,
         catalogs,
         previousCatalogs: observed,
-        client,
-        agentId: params.agentId,
-        profileRelation: params.profileRelation,
         pageDepths,
         isCurrent: requestIsCurrent,
-        canRequestPage: () => requestIsCurrent() && document.visibilityState !== "hidden",
       });
       if (!requestIsCurrent()) {
         return;
@@ -504,9 +506,11 @@ export async function refreshSessionCatalogsLive(params: {
     if (requestIsCurrent() && params.connected()) {
       const pending = live.refreshPending;
       live.refreshPending = false;
-      live.schedule(retryDelayMs ?? SESSION_CATALOG_REFRESH_MS, params.connected(), () => {
-        void params.refresh();
-      });
+      live.schedule(
+        retryDelayMs ?? SESSION_CATALOG_REFRESH_MS,
+        retryDelayMs === null ? document.visibilityState !== "hidden" : params.canRequestPage(),
+        () => void params.refresh(),
+      );
       if (pending && retryDelayMs === null) {
         live.scheduleActivation(params.refresh);
       }

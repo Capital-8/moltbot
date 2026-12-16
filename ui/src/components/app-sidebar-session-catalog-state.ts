@@ -10,7 +10,14 @@ import type { GatewayBrowserClient } from "../api/gateway.ts";
 import { t } from "../i18n/index.ts";
 import { formatUiError } from "../lib/format-error.ts";
 import { buildCatalogSessionKey } from "../lib/sessions/catalog-key.ts";
-import { sessionCatalogHostKey } from "./app-sidebar-session-types.ts";
+import {
+  sessionCatalogHostKey,
+  type SidebarSessionStatusFilter,
+} from "./app-sidebar-session-types.ts";
+
+export function sessionStatusShowsCatalogs(status: SidebarSessionStatusFilter): boolean {
+  return status !== "archived" && status !== "snoozed";
+}
 
 export function excludeSessionCatalogRows(
   catalogs: SessionCatalog[],
@@ -173,7 +180,7 @@ export async function refetchExpandedSessionCatalogPages(params: {
             );
           const requestedCursors = new Set<string>();
           for (let loadedPages = 0; loadedPages < pageDepth && nextCursor; loadedPages += 1) {
-            if (!params.canRequestPage()) {
+            if (!params.isCurrent() || !params.canRequestPage()) {
               return preserveExpandedCatalogHost(
                 catalog.requiresFreshList ? { ...host, pending: true } : host,
                 previous,

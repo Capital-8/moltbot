@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionCatalog } from "../../../packages/gateway-protocol/src/index.ts";
 import { createDeferred } from "../../../test/helpers/promise.js";
+import { GatewayRequestError } from "../api/gateway-connect-errors.ts";
 import type { ApplicationGatewaySnapshot } from "../app/context.ts";
 import {
   catalogPage,
@@ -15,6 +16,7 @@ import {
 } from "../test-helpers/gateway-client.ts";
 import "../test-helpers/app-sidebar-suite.ts";
 import { settleLitElement } from "../test-helpers/lit-settle.ts";
+import { mockDocumentVisibility } from "../test-helpers/mock-cleanup.ts";
 import {
   refreshSessionCatalogsLive,
   SessionCatalogLiveState,
@@ -145,6 +147,33 @@ it("reauthorizes the expanded window before Load More and withdraws it on failur
   expect(owner.sessionCatalogs[0]?.hosts[0]?.nextCursor).toBe("still-more");
 });
 
+it.each([true, false])(
+  "reports a host update outside Sessions only to the window that owns the badge (%s)",
+  async (active) => {
+    const list = createDeferred<ReturnType<typeof fresh>>();
+    const request = createGatewayRequestMock()
+      .mockResolvedValueOnce(fresh(["unread"]))
+      .mockReturnValueOnce(list.promise);
+    const { owner, gateway, sidebar } = await mountTab(request);
+    const report = vi.fn();
+    owner.context.unreadBadge = { active, report };
+    sidebar.navigationView = "online";
+    await settleLitElement(sidebar);
+    const refresh = owner.refreshSessionCatalogs();
+    await vi.advanceTimersByTimeAsync(0);
+    report.mockClear();
+    gateway.publishEvent("sessions.catalog.host", {
+      agentId: "main",
+      progressId: (request.mock.calls[1]![1] as { progressId: string }).progressId,
+      catalog: fresh(["other"]).catalogs[0],
+    });
+    expectRows(owner, ["other"]);
+    expect(report).toHaveBeenCalledTimes(active ? 1 : 0);
+    list.resolve(fresh(["other"]));
+    await refresh;
+  },
+);
+
 it("replays an expanded window when a fresh host arrives after the aggregate response", async () => {
   const pendingPage = fresh([]);
   pendingPage.catalogs[0]!.hosts[0]!.pending = true;
@@ -166,6 +195,125 @@ it("replays an expanded window when a fresh host arrives after the aggregate res
   await vi.advanceTimersByTimeAsync(0);
   expectRows(owner, ["new-head", "new-deep"]);
 });
+
+it.each([
+  { trigger: "a host update", badge: "one agent" },
+  { trigger: "a host update", badge: "All agents" },
+  { trigger: "a host update", badge: "none" },
+  { trigger: "a refresh already running", badge: "one agent" },
+  { trigger: "a refresh already running", badge: "All agents" },
+  { trigger: "a refresh already running", badge: "none" },
+  { trigger: "a host update", badge: "Archived" },
+  { trigger: "a refresh already running", badge: "Snoozed" },
+])(
+  "reloads expanded pages in a covered window after $trigger only if the badge counts them ($badge)",
+  async ({ trigger, badge }) => {
+    const setVisibility = mockDocumentVisibility();
+    const list = createDeferred<ReturnType<typeof fresh>>();
+    const request = createGatewayRequestMock()
+      .mockResolvedValueOnce(fresh(["old-head"], "next"))
+      .mockResolvedValueOnce(fresh(["old-head"], "next"))
+      .mockResolvedValueOnce(fresh(["old-deep"]))
+      .mockReturnValueOnce(list.promise)
+      .mockResolvedValueOnce(fresh(["new-deep"]));
+    const { owner, gateway, sidebar } = await mountTab(request);
+    sidebar.sidebarAgentsMode = badge === "All agents" ? "roster" : "chip";
+    await settleLitElement(sidebar);
+    owner.context.unreadBadge = { active: badge !== "none", report: vi.fn() };
+    sidebar.sessionsStatusFilter =
+      badge === "Archived" ? "archived" : badge === "Snoozed" ? "snoozed" : "active";
+    await loadMoreSessionCatalog(owner, "codex");
+    const refresh = owner.refreshSessionCatalogs();
+    await vi.advanceTimersByTimeAsync(0);
+    const { progressId } = request.mock.calls[3]![1] as { progressId: string };
+    const head = fresh(["new-head"], "next");
+    if (trigger === "a host update") {
+      const pendingPage = fresh([]);
+      pendingPage.catalogs[0]!.hosts[0]!.pending = true;
+      list.resolve(pendingPage);
+      await refresh;
+      setVisibility("hidden");
+      gateway.publishEvent("sessions.catalog.host", {
+        agentId: "main",
+        progressId,
+        catalog: head.catalogs[0],
+      });
+    } else {
+      setVisibility("hidden");
+      list.resolve(head);
+      await refresh;
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(badge === "one agent" ? 5 : 4);
+    expectRows(owner, badge === "one agent" ? ["new-head", "new-deep"] : []);
+  },
+);
+
+it.each([
+  { badge: "one agent", navigationVisible: true, loads: true },
+  { badge: "one agent", navigationVisible: false, loads: true },
+  { badge: "All agents", navigationVisible: true, loads: false },
+  { badge: "none", navigationVisible: true, loads: false },
+  { badge: "Archived", navigationVisible: true, loads: false },
+  { badge: "Snoozed", navigationVisible: true, loads: false },
+])(
+  "reads catalogs again after a reconnect in a covered window only if the badge counts them ($badge, sidebar open: $navigationVisible)",
+  async ({ badge, navigationVisible, loads }) => {
+    const setVisibility = mockDocumentVisibility();
+    const request = createGatewayRequestMock()
+      .mockResolvedValueOnce(fresh(["before"]))
+      .mockRejectedValueOnce(
+        new GatewayRequestError({ code: "UNAVAILABLE", message: "Starting", retryable: true }),
+      )
+      .mockResolvedValue(fresh(["after"]));
+    const { owner, gateway, sidebar } = await mountTab(request);
+    sidebar.sidebarAgentsMode = badge === "All agents" ? "roster" : "chip";
+    sidebar.navigationVisible = navigationVisible;
+    owner.context.unreadBadge = { active: badge !== "none", report: vi.fn() };
+    sidebar.sessionsStatusFilter =
+      badge === "Archived" ? "archived" : badge === "Snoozed" ? "snoozed" : "active";
+    await settleLitElement(sidebar);
+    expectRows(owner, ["before"]);
+    const { hello } = gateway.gateway.snapshot;
+    setVisibility("hidden");
+    gateway.publish({ phase: "reconnecting", hello: null });
+    await settleLitElement(sidebar);
+    gateway.publish({ phase: "connected", hello });
+    await settleLitElement(sidebar);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expectRows(owner, loads ? ["after"] : []);
+    expect(request.mock.calls.length > 1).toBe(loads);
+  },
+);
+
+it.each(["during", "after"])(
+  "pauses the idle catalog timer when the window is covered %s a read the badge counts",
+  async (moment) => {
+    const setVisibility = mockDocumentVisibility();
+    const pending = createDeferred<ReturnType<typeof fresh>>();
+    const request = createGatewayRequestMock()
+      .mockResolvedValueOnce(fresh(["first"]))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(fresh(["later"]));
+    const { owner } = await mountTab(request);
+    owner.context.unreadBadge = { active: true, report: vi.fn() };
+    const refresh = owner.refreshSessionCatalogs();
+    if (moment === "during") {
+      setVisibility("hidden");
+    }
+    pending.resolve(fresh(["second"]));
+    await refresh;
+    if (moment === "after") {
+      setVisibility("hidden");
+    }
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(request).toHaveBeenCalledTimes(2);
+    expectRows(owner, ["second"]);
+    setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expectRows(owner, ["later"]);
+  },
+);
 
 it("matches the first observed fresh host with linear ID reads even without expanded pages", async () => {
   const entries = Array.from({ length: 32 }, (_, index) => ({
@@ -203,6 +351,7 @@ it("matches the first observed fresh host with linear ID reads even without expa
     catalogs: () => observed,
     pageDepths: new Map(),
     connected: () => false,
+    canRequestPage: () => true,
     withdrawPrevious: vi.fn(),
     applyFinal: (catalogs) => {
       result = catalogs;
