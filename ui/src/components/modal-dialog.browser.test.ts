@@ -150,6 +150,34 @@ describe.runIf(browserMode)("modal native focus ownership", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("keeps a stationary Close press during opening but ignores drags and cancellations", async () => {
+    const modal = manualModal("Moving dialog", "");
+    const header = element("div", {}, modal);
+    const close = element(
+      "button",
+      { className: "oc-dialog__close", textContent: "Close" },
+      header,
+    );
+    const dismiss = vi.fn();
+    close.addEventListener("click", dismiss);
+    await modal.updateComplete;
+    modal.show();
+    const point = { clientX: 100, clientY: 100, bubbles: true, detail: 1, isPrimary: true };
+    const press = () => close.dispatchEvent(new PointerEvent("pointerdown", point));
+    press();
+    header.dispatchEvent(new PointerEvent("click", { ...point, clientX: 150 }));
+    press();
+    header.dispatchEvent(new PointerEvent("pointermove", { ...point, clientX: 150 }));
+    header.dispatchEvent(new PointerEvent("click", point));
+    press();
+    close.dispatchEvent(new PointerEvent("pointercancel", point));
+    header.dispatchEvent(new PointerEvent("click", point));
+    expect(dismiss).not.toHaveBeenCalled();
+    press();
+    header.dispatchEvent(new PointerEvent("click", point));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
   it("retains presentation through native exit transitions after closing during opening", async () => {
     vi.stubGlobal("webkit", { messageHandlers: { openclawBrowser: { postMessage: vi.fn() } } });
     let occluded = false;
