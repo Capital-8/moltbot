@@ -16,6 +16,7 @@ import type {
 import { waitForFast } from "../test-helpers/wait-for.ts";
 import "./modal-dialog.tsx";
 import { bindJoinRequestPrompt } from "./openclaw-id/join-request-prompt.tsx";
+import { inboxSeenId, isNewInboxEntry } from "./sidebar-attention-entries.ts";
 import "./sidebar-attention-health.ts";
 import {
   createStore,
@@ -40,6 +41,11 @@ const status: OpenClawIdStatusResult = {
 };
 const superseded = { state: "failed", code: "binding_superseded", message: "superseded" } as const;
 let store: SidebarAttentionStore | undefined;
+const newAfterVisit = () => {
+  const entries = store?.entries ?? [];
+  const visited = new Set(entries.flatMap((entry) => inboxSeenId(entry) ?? []));
+  return entries.map((entry) => isNewInboxEntry(entry, visited));
+};
 let endFeature = () => {};
 let unbindPrompt = () => {};
 beforeEach(() => {
@@ -157,6 +163,7 @@ it.each(["keys_missing", "key_mismatch"] as const)(
       ]),
     );
     expect(h.request.mock.calls.some(([method]) => method === "openclawId.people")).toBe(false);
+    expect(newAfterVisit()).toEqual([true]);
   },
 );
 
@@ -189,6 +196,7 @@ it.each([
   const detail = store?.entries[0]?.type === "attention" ? store.entries[0].detail : "";
   expect(detail).toContain("test.claw.example");
   expect(detail).toContain(fix);
+  expect(newAfterVisit()).toEqual([true]);
 });
 
 it("does not alarm while the first registration answer is pending", async () => {
@@ -317,6 +325,7 @@ it("tells an owner about join requests and a non-owner nothing", async () => {
   );
   await waitForFast(() => expect(promptTitle()).toBe("Ada asked to join"));
   expect(document.querySelector(".exec-approval-queue")?.textContent).toBe("1 more waiting");
+  expect(newAfterVisit()).toEqual([false, false]);
 });
 
 it("prompts once per new request and clears when requests resolve or expire", async () => {
@@ -448,7 +457,7 @@ it("shows each recovery use with a literal time and dismisses only that use acro
     severity: "warning",
     requiresAction: true,
     label: "Mira Example used a recovery kit",
-    detail: "Firefox on Linux was added. Review access in Access → People.",
+    detail: "Firefox on Linux was set up. Review access in Access → People.",
     arrivedAtMs: 1_800_000_000_000,
     meta: { status: expect.stringMatching(/2027/) },
     action: {
