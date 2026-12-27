@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, useContext } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show, useContext } from "solid-js";
 import type {
   ControlUiSessionBranch,
   ControlUiSessionPullRequest,
@@ -10,6 +10,7 @@ import { createTextOverflow } from "../../../components/solid/text-overflow.ts";
 import { registerGitHubEnglish } from "../../../i18n/locales/en-github.ts";
 import "../../../components/tooltip.ts";
 import type { PresentationValue } from "../../../lib/presentation.ts";
+import { focusProgrammatically } from "../../../lib/programmatic-focus.ts";
 import { t } from "../../../lib/reactive/i18n.ts";
 import { projectPresentation } from "../../../lib/reactive/presentation.ts";
 import { sessionPullRequestStateIcons } from "../../../lib/session-pull-request-presentation.ts";
@@ -114,9 +115,33 @@ export function ChatPullRequestsContent(props: ChatPullRequestsProps) {
   const workRow = () => !props.publishedOnly && showWorkRow(props);
   const rows = createMemo(() => chatPullRequestRows(props));
   const [expanded, setExpanded] = createSignal(false);
+  const [menuUrl, setMenuUrl] = createSignal<string>();
+  const visible = () => {
+    const limit = props.previewLimit;
+    return limit && !expanded()
+      ? rows().filter((entry, index) => index < limit || entry.url === menuUrl())
+      : rows();
+  };
   const hidden = () => (props.previewLimit ? rows().length - props.previewLimit : 0);
-  const visible = () =>
-    hidden() > 0 && !expanded() ? rows().slice(0, props.previewLimit) : rows();
+  let focusUrl: string | undefined;
+  let moreButton: HTMLButtonElement | undefined;
+  const changeMenu = (url: string, open: boolean, focused: boolean) => {
+    if (open) {
+      setMenuUrl(url);
+      return;
+    }
+    const limit = props.previewLimit ?? Infinity;
+    const leaves = !expanded() && rows().findIndex((entry) => entry.url === url) >= limit;
+    if (focused && leaves && moreButton) {
+      focusProgrammatically(moreButton, { preventScroll: true });
+    }
+    setMenuUrl((current) => (current === url ? undefined : current));
+  };
+  const changeExpanded = (next: boolean) => {
+    const shown = visible();
+    focusUrl = next ? rows().find((entry) => !shown.includes(entry))?.url : undefined;
+    setExpanded(next);
+  };
   const ciNotice = createMemo(() => {
     const parts = rows()
       .toSorted((left, right) => left.url.localeCompare(right.url))
@@ -258,13 +283,21 @@ export function ChatPullRequestsContent(props: ChatPullRequestsProps) {
                     entry={pullRequest()}
                     owner={props}
                     published={published()?.url === pullRequest().url}
+                    onReady={(link) => {
+                      if (pullRequest().url === focusUrl) {
+                        focusUrl = undefined;
+                        link?.focus();
+                      }
+                    }}
+                    onMenuOpenChange={changeMenu}
                   />
                 )}
               </For>
               <ChatDetailsMore
                 hidden={hidden()}
                 expanded={expanded()}
-                onExpandedChange={setExpanded}
+                onExpandedChange={changeExpanded}
+                ref={(button) => (moreButton = button)}
               />
               <Show when={recovery()}>
                 {(publication) => (
@@ -285,12 +318,26 @@ function PullRequestRow(props: {
   entry: PullRequestRowEntry;
   owner: ChatPullRequestsProps;
   published: boolean;
+  onReady: (link: HTMLAnchorElement | undefined) => void;
+  onMenuOpenChange: (url: string, open: boolean, focused: boolean) => void;
 }) {
   const details = () => {
     const request = props.entry.request;
     return request?.state !== undefined ? request : undefined;
   };
   let row: HTMLElement | undefined;
+  let link: HTMLAnchorElement | undefined;
+  onSettled(() => props.onReady(link));
+  const changeMenu = (open: boolean) => {
+    const { url } = props.entry;
+    if (open) {
+      props.onMenuOpenChange(url, true, false);
+      return;
+    }
+    queueMicrotask(() =>
+      props.onMenuOpenChange(url, false, row?.matches(":focus-within") ?? false),
+    );
+  };
   const dismissLabel = () => t("chat.pullRequests.dismiss", { reference: props.entry.reference });
   const disabled = () => props.published && props.owner.publication?.activity !== null;
   const dismiss = () => {
@@ -322,6 +369,7 @@ function PullRequestRow(props: {
       data-state={details()?.state ?? "published"}
     >
       <a
+        ref={(element) => (link = element)}
         class="chat-pr__link"
         data-link-reader-preview={props.owner.compact ? "off" : undefined}
         href={props.entry.url}
@@ -420,6 +468,7 @@ function PullRequestRow(props: {
           presented={props.owner.presented ?? true}
           dismissed={props.owner.dismissed}
           onDismiss={dismiss}
+          onOpenChange={changeMenu}
           url={props.entry.url}
           pullRequest={details()}
           ciInspectable={!props.entry.request?.taskOnly}

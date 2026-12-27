@@ -460,6 +460,64 @@ it.each([
   },
 );
 
+it("continues keyboard focus into revealed pull requests and keeps an open menu while its row moves", async () => {
+  await page.viewport(900, 900);
+  document.body.append(container);
+  const pullRequest = (number: number, state: "open" | "merged" = "open") => ({
+    number,
+    owner: "openclaw",
+    repo: "openclaw",
+    branch: `fix/${number}`,
+    title: `Change ${number}`,
+    url: `https://github.com/openclaw/openclaw/pull/${number}`,
+    state,
+  });
+  const open = [1, 2, 3, 4, 5, 6, 7].map((number) => pullRequest(number));
+  let update!: (value: typeof open) => void;
+  mounted = mountSolid(
+    () => {
+      const [pullRequests, setPullRequests] = createSignal(open);
+      update = setPullRequests;
+      return (
+        <ChatPullRequests
+          compact
+          previewLimit={5}
+          pullRequests={pullRequests()}
+          status="ready"
+          onDismiss={() => {}}
+        />
+      );
+    },
+    { container },
+  );
+  const links = () => [...container.querySelectorAll<HTMLAnchorElement>(".chat-pr__link")];
+  const more = () => container.querySelector<HTMLButtonElement>(".chat-details__more")!;
+  await waitForSolid(() => expect(links()).toHaveLength(5));
+  more().focus();
+  await userEvent.keyboard("{Enter}");
+  await waitForSolid(() => expect(document.activeElement).toBe(links()[5]));
+  expect(links()).toHaveLength(7);
+  await page.elementLocator(more()).click();
+  expect(links()).toHaveLength(5);
+
+  const fifth = links()[4]!.closest(".chat-pr")!;
+  const trigger = fifth.querySelector<HTMLButtonElement>(".chat-pr__actions-trigger")!;
+  await page.elementLocator(trigger).click();
+  const copy = page.getByRole("menuitem", { name: "Copy PR link" });
+  await expect.element(copy).toBeVisible();
+  update(open.map((entry) => (entry.number === 5 ? pullRequest(5, "merged") : entry)));
+  flush();
+  expect(fifth.isConnected).toBe(true);
+  await expect.element(copy).toBeVisible();
+  expect(links().map((link) => link.href)).toEqual(
+    [1, 2, 3, 4, 6, 5].map((number) => pullRequest(number).url),
+  );
+  await userEvent.keyboard("{Escape}");
+  await waitForSolid(() => expect(links()).toHaveLength(5));
+  expect(more().textContent).toBe("Show 2 more");
+  expect(document.activeElement).toBe(more());
+});
+
 it("keeps verified task PR facts visible without checkout CI actions and removes orphan separators when metadata is absent", async () => {
   await page.viewport(900, 700);
   document.body.append(container);

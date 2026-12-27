@@ -9,10 +9,12 @@ export function ChatDetailsMore(props: {
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   disabled?: boolean;
+  ref?: (button: HTMLButtonElement) => void;
 }) {
   return (
     <Show when={props.hidden > 0}>
       <button
+        ref={(button) => props.ref?.(button)}
         type="button"
         class="chat-details__more"
         disabled={props.disabled}
