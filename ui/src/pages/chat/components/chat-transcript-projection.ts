@@ -387,7 +387,6 @@ export function projectChatTranscript(
     const continuation = continuations.get(item.key);
     return {
       ...sharedMessageRenderOptions,
-      sessionPublicOrigin: props.sessionPublicOrigin,
       activeInputRunId,
       pendingSteer: pendingSteerForMessage,
       onSteerNow: actions.onSteerNow,
