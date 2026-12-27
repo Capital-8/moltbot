@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import { formatHostForUrl } from "../infra/net/hostname.js";
 import { resolveSshClient } from "../infra/ssh-client.js";
 import {
@@ -49,23 +50,25 @@ export async function runSshMachineCommand(params: {
           : (timeout ?? params.signal),
     });
     const errorOutput = stderr.toString("utf8");
-    if (
-      code === 255 &&
-      credentials &&
-      stdout.length === 0 &&
-      errorOutput.startsWith(`${user}@${host}: Permission denied (`) &&
-      /^[^\r\n]+\)\.\s*$/.test(errorOutput)
-    ) {
-      throw new SshMachineCredentialError(
-        params.machine.name,
-        "the machine rejected the saved password or key. The command did not run.",
-      );
-    }
     if (code === 255) {
+      const clientLog = session.clientLogPath
+        ? await fs.readFile(session.clientLogPath, "utf8").catch(() => "")
+        : errorOutput;
+      if (
+        credentials &&
+        clientLog
+          .split(/\r?\n/)
+          .some((line) => line.startsWith(`${user}@${host}: Permission denied (`))
+      ) {
+        throw new SshMachineCredentialError(
+          params.machine.name,
+          "the machine rejected the saved password or key. The command did not run.",
+        );
+      }
       return {
         success: false,
         exitCode: null,
-        hostKeyFailed: errorOutput.includes("Host key verification failed"),
+        hostKeyFailed: clientLog.includes("Host key verification failed"),
       };
     }
     return {

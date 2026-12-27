@@ -141,16 +141,17 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
     }
   });
 
-  it("reports a rejected login only when the command cannot have run", async () => {
-    const reply = (before: string) =>
-      `#!/bin/sh\n${before}echo "dev@lab: Permission denied (publickey,password)." >&2\nexit 255\n`;
-    expect((await run({ password }, reply(""))).error).toContain(
+  it("trusts only the SSH client's own log for a rejected login", async () => {
+    const message = "dev@lab: Permission denied (publickey,password).";
+    const reply = (target: string) =>
+      `#!/bin/sh\necho "Authorized use only" >&2\necho "${message}" >>${target}\nexit 255\n`;
+    expect((await run({ password }, reply('"$4"'))).error).toContain(
       "rejected the saved password or key. The command did not run.",
     );
-    for (const script of [reply("echo partial\n"), reply("echo earlier >&2\n")]) {
-      expect((await run({ password }, script)).result).toMatchObject({ exitCode: null });
-    }
-    expect((await run({}, reply(""))).result).toMatchObject({ exitCode: null });
+    expect((await run({ password }, reply("/dev/stderr"))).result).toMatchObject({
+      exitCode: null,
+    });
+    expect((await run({}, reply("/dev/stderr"))).result).toMatchObject({ exitCode: null });
   });
 
   it("removes sign-in files after a rejected login, timeout and cancellation", async () => {

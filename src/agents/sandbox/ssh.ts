@@ -20,6 +20,7 @@ export type SshSandboxSettings = Omit<SandboxSshConfig, "target" | "workspaceRoo
 export type SshSandboxSession = {
   command: string;
   env?: NodeJS.ProcessEnv;
+  clientLogPath?: string;
   configPath: string;
   host: string;
   assertCurrent?: () => void;
@@ -129,7 +130,11 @@ export async function createSshSandboxSessionFromSettings(
       if (settings.signIn) {
         lines.push(...sshSignInConfigLines(settings.signIn, identityFile !== undefined));
       }
-      return { configText: `${lines.join("\n")}\n`, env };
+      return {
+        configText: `${lines.join("\n")}\n`,
+        env,
+        clientLogPath: settings.signIn ? path.join(configDir, "client.log") : undefined,
+      };
     },
   );
 }
@@ -145,6 +150,7 @@ function commandSession(session: SshSandboxSession): RemoteShellSandboxSession {
         session.command,
         "-F",
         session.configPath,
+        ...(session.clientLogPath ? ["-E", session.clientLogPath] : []),
         ...(tty ? ["-tt", "-o", "RequestTTY=force"] : ["-T", "-o", "RequestTTY=no"]),
         session.host,
         remoteCommand,
@@ -183,7 +189,11 @@ function parseSshConfigHost(configText: string): string | null {
   return hostMatch?.[1]?.trim() || null;
 }
 
-type SshSessionConfig = { configText: string; env?: NodeJS.ProcessEnv };
+type SshSessionConfig = {
+  configText: string;
+  env?: NodeJS.ProcessEnv;
+  clientLogPath?: string;
+};
 
 async function createSshSandboxSession(
   command: string,
@@ -195,9 +205,15 @@ async function createSshSandboxSession(
   );
   const configPath = path.join(configDir, "config");
   try {
-    const { configText, env } = await buildConfig(configDir);
+    const { configText, env, clientLogPath } = await buildConfig(configDir);
     await writePrivateFile(configPath, configText);
-    return { command, configPath, host, ...(env ? { env } : {}) };
+    return {
+      command,
+      configPath,
+      host,
+      ...(env ? { env } : {}),
+      ...(clientLogPath ? { clientLogPath } : {}),
+    };
   } catch (error) {
     await fs.rm(configDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
