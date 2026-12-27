@@ -9,11 +9,17 @@ import {
 } from "./sandbox/ssh.js";
 import type { SshMachineCredentials } from "./ssh-machine-credentials.js";
 
+const SSH_ENV = {
+  strictMode: true,
+  customAllowedPatterns: [/^(?:SystemRoot|windir|USERPROFILE|LOGNAME)$/i],
+};
+
 const ASKPASS_SCRIPT = `#!/bin/sh
 case "$1" in
   "Enter passphrase for key "*) file=passphrase ;;
-  *[Nn]ew\\ *[Pp]assword*) exit 1 ;;
-  *[Pp]assword*) file=password ;;
+  *"'s password: ") file=password ;;
+  [Pp]assword:*|"("*") "[Pp]assword:*) file=password ;;
+  [Pp]assword\\ for\\ *|"("*") "[Pp]assword\\ for\\ *) file=password ;;
   *) exit 1 ;;
 esac
 exec cat "\${0%/*}/$file"
@@ -81,13 +87,13 @@ export async function createSshMachineSession(
           remoteCommand,
         ],
         env: {
-          ...sanitizeEnvVars(process.env).allowed,
+          ...sanitizeEnvVars(process.env, SSH_ENV).allowed,
           ...(prompts ? { SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: "force" } : {}),
         },
       }),
     });
     return {
-      runCommand: shell.runCommand,
+      runCommand: (params: Parameters<typeof shell.runCommand>[0]) => shell.runCommand(params),
       readClientLog: () => fs.readFile(clientLog, "utf8").catch(() => ""),
       dispose,
     };

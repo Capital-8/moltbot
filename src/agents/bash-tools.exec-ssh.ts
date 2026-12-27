@@ -62,15 +62,19 @@ export async function runSshMachineCommand(params: {
     const errorOutput = stderr.toString("utf8");
     if (code === 255) {
       const clientLog = await session.readClientLog?.();
-      if (
-        clientLog !== undefined &&
-        /: Permission denied \([^)]*\)\.\s*$/.test(clientLog) &&
-        !/^Authenticated to /m.test(clientLog)
-      ) {
-        throw new SshMachineCredentialError(
-          params.machine.name,
-          "the machine rejected the saved password or key. The command did not run.",
-        );
+      if (clientLog !== undefined && !/^Authenticated to /m.test(clientLog)) {
+        if (/^ssh_askpass: exec\(/m.test(clientLog)) {
+          throw new SshMachineCredentialError(
+            params.machine.name,
+            "OpenClaw couldn’t run its sign-in helper. Its temporary directory must allow programs to run. The command did not run.",
+          );
+        }
+        if (/: Permission denied \([^)]*\)\.\s*$/.test(clientLog)) {
+          throw new SshMachineCredentialError(
+            params.machine.name,
+            "the machine rejected the saved password or key. The command did not run.",
+          );
+        }
       }
       return {
         success: false,

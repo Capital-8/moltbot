@@ -25,9 +25,10 @@ dir=\${2%/*}
 echo "argv=$*"
 sed 's/^/config:/' "$2"
 echo "force=$SSH_ASKPASS_REQUIRE"
+env | grep -c LAB_KEY_PHRASE
 ls -l "$dir" | sed 's/^/ls:/'
 test -n "$SSH_ASKPASS" || exit 0
-for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "Verification code: "; do
+for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "(dev@lab) One-time password: " "dev@lab's old password: " "(dev@lab) Password for dev: " "Verification code: "; do
   echo "answer[$prompt]=$("$SSH_ASKPASS" "$prompt")"
 done
 `;
@@ -83,7 +84,10 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
     expect(output).toContain(`answer[dev@lab's password: ]=${password}\n`);
     expect(output).toContain(`answer[(dev@lab) Password: ]=${password}\n`);
     expect(output).toMatch(/answer\[Enter passphrase [^\]]*\]=\n/);
+    expect(output).toContain(`answer[(dev@lab) Password for dev: ]=${password}\n`);
     expect(output).toContain("answer[Enter new UNIX password: ]=\n");
+    expect(output).toContain("answer[(dev@lab) One-time password: ]=\n");
+    expect(output).toContain("answer[dev@lab's old password: ]=\n");
     expect(output).toContain("answer[Verification code: ]=\n");
     expect(output).toMatch(/ls:-rw------- .* password/);
     expect(output).toMatch(/ls:-rwx------ .* askpass/);
@@ -155,6 +159,22 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
       expect((await run({ password }, script)).result).toMatchObject({ exitCode: null });
     }
     expect((await run({}, reply("/dev/stderr", denied))).result).toMatchObject({ exitCode: null });
+  });
+
+  it("says when the sign-in helper cannot run", async () => {
+    const log = "ssh_askpass: exec(/tmp/x/askpass): Permission denied";
+    const script = `#!/bin/sh\nprintf '%s\\n' "${log}" "dev@lab: Permission denied (password)." >>"$4"\nexit 255\n`;
+    expect((await run({ password }, script)).error).toContain("must allow programs to run");
+  });
+
+  it("does not pass an environment-backed secret on to the SSH client", async () => {
+    vi.stubEnv("LAB_KEY_PHRASE", passphrase);
+    const { output } = await run({
+      identityData: encryptedIdentity,
+      identityPassphrase: passphrase,
+    });
+    expect(output).toContain("force=force\n0\n");
+    vi.unstubAllEnvs();
   });
 
   it("removes sign-in files after a rejected login, timeout and cancellation", async () => {
