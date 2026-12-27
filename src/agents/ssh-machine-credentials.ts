@@ -22,7 +22,7 @@ export class SshMachineCredentialError extends Error {
 }
 
 function isEncryptedPrivateKey(identityData: string): boolean {
-  const pem = identityData.replace(/\\[rn]/g, "\n");
+  const pem = identityData.replace(/^\uFEFF/, "").replace(/\\[rn]/g, "\n");
   if (/^(?:-----BEGIN |Proc-Type:).*ENCRYPTED/m.test(pem)) {
     return true;
   }

@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createRemoteShellSandboxSession } from "./sandbox/remote-shell-transport.js";
-import { sanitizeEnvVars } from "./sandbox/sanitize-env-vars.js";
 import {
   createSshSandboxSessionFromSettings,
   disposeSshSandboxSession,
@@ -9,19 +8,28 @@ import {
 } from "./sandbox/ssh.js";
 import type { SshMachineCredentials } from "./ssh-machine-credentials.js";
 
-const SSH_ENV = {
-  strictMode: true,
-  customAllowedPatterns: [/^(?:SystemRoot|windir|USERPROFILE|LOGNAME)$/i],
-};
+const SSH_ENV_NAMES = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SystemRoot",
+  "windir",
+  "USERPROFILE",
+] as const;
 
 const ASKPASS_SCRIPT = `#!/bin/sh
-case "$1" in
+prompt=\${1% }
+case "$prompt" in "("*") "*) prompt=\${prompt#*") "} ;; esac
+who=
+case "$prompt" in
   "Enter passphrase for key "*) file=passphrase ;;
-  *"'s password: ") file=password ;;
-  [Pp]assword:*|"("*") "[Pp]assword:*) file=password ;;
-  [Pp]assword\\ for\\ *|"("*") "[Pp]assword\\ for\\ *) file=password ;;
+  [Pp]assword:) file=password ;;
+  [Pp]assword" for "*:) file=password who=\${prompt#?assword for } ;;
+  *"'s password:") file=password who=\${prompt%"'s password:"} ;;
   *) exit 1 ;;
 esac
+case "$who" in *[[:space:]]*) exit 1 ;; esac
 exec cat "\${0%/*}/$file"
 `;
 
@@ -87,7 +95,7 @@ export async function createSshMachineSession(
           remoteCommand,
         ],
         env: {
-          ...sanitizeEnvVars(process.env, SSH_ENV).allowed,
+          ...Object.fromEntries(SSH_ENV_NAMES.map((name) => [name, process.env[name]])),
           ...(prompts ? { SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: "force" } : {}),
         },
       }),

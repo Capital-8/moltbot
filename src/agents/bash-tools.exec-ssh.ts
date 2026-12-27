@@ -72,7 +72,9 @@ export async function runSshMachineCommand(params: {
         if (/: Permission denied \([^)]*\)\.\s*$/.test(clientLog)) {
           throw new SshMachineCredentialError(
             params.machine.name,
-            "the machine rejected the saved password or key. The command did not run.",
+            /^Load key /m.test(clientLog)
+              ? "the saved private key could not be read. Save a valid private key. The command did not run."
+              : "the machine rejected the saved password or key. The command did not run.",
           );
         }
       }

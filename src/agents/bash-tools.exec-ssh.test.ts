@@ -28,7 +28,7 @@ echo "force=$SSH_ASKPASS_REQUIRE"
 env | grep -c LAB_KEY_PHRASE
 ls -l "$dir" | sed 's/^/ls:/'
 test -n "$SSH_ASKPASS" || exit 0
-for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "(dev@lab) One-time password: " "dev@lab's old password: " "(dev@lab) Password for dev: " "Verification code: "; do
+for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "(dev@lab) One-time password: " "dev@lab's old password: " "(dev@lab) Password for dev: " "Password: then code: " "Password for dev, then code: " "Verification code: "; do
   echo "answer[$prompt]=$("$SSH_ASKPASS" "$prompt")"
 done
 `;
@@ -87,6 +87,8 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
     expect(output).toContain(`answer[(dev@lab) Password for dev: ]=${password}\n`);
     expect(output).toContain("answer[Enter new UNIX password: ]=\n");
     expect(output).toContain("answer[(dev@lab) One-time password: ]=\n");
+    expect(output).toContain("answer[Password: then code: ]=\n");
+    expect(output).toContain("answer[Password for dev, then code: ]=\n");
     expect(output).toContain("answer[dev@lab's old password: ]=\n");
     expect(output).toContain("answer[Verification code: ]=\n");
     expect(output).toMatch(/ls:-rw------- .* password/);
@@ -132,6 +134,7 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
 
   it.each([
     ["encrypted key", { identityData: encryptedIdentity }, "private key is encrypted"],
+    ["encrypted key with a BOM", { identityData: `\uFEFF${encryptedIdentity}` }, "is encrypted"],
     ["passphrase alone", { identityPassphrase: passphrase }, "without a private key"],
     ["multiline password", { password: `${password}\nsecond` }, "must be one line"],
   ])("explains an unusable %s without repeating it", async (_, credentials, message) => {
@@ -167,8 +170,13 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
     expect((await run({ password }, script)).error).toContain("must allow programs to run");
   });
 
+  it("says when the saved key cannot be read", async () => {
+    const script = `#!/bin/sh\nprintf '%s\\n' 'Load key "/tmp/x/identity": error in libcrypto' "dev@lab: Permission denied (publickey)." >>"$4"\nexit 255\n`;
+    expect((await run({ identityData: "not a key" }, script)).error).toContain("could not be read");
+  });
+
   it("does not pass an environment-backed secret on to the SSH client", async () => {
-    vi.stubEnv("LAB_KEY_PHRASE", passphrase);
+    vi.stubEnv("LC_LAB_KEY_PHRASE", passphrase);
     const { output } = await run({
       identityData: encryptedIdentity,
       identityPassphrase: passphrase,
