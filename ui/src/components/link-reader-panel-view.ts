@@ -100,7 +100,7 @@ export function tabTarget(tab: ReaderTab | undefined): LinkReaderTarget | null {
 export function* readerTabMetadata(
   props: Pick<LinkReaderPanelProps, "client" | "agentId" | "sessionKey" | "readers">,
   tabs: ReaderTab[],
-): Generator<LinkReaderMetadataUpdate> {
+): Generator<LinkReaderMetadataUpdate & { preview: ControlUiLinkReaderDocument }> {
   const { client, agentId, sessionKey } = props;
   if (!client?.connected) {
     return;

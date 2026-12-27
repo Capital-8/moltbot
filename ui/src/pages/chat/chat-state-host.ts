@@ -159,7 +159,6 @@ export type ChatPageHost = ChatHost &
       layout: SidebarLayout,
       options?: {
         persist?: boolean;
-        externalFallback?: boolean;
         dashboardPresentation?: "personal";
         geometryOnly?: boolean;
         automaticResource?: "desktop";

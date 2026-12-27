@@ -1,8 +1,6 @@
-import { stableStringify } from "@openclaw/normalization-core/stable-stringify";
 import type { ControlUiLinkReaderDescriptor } from "../../../src/shared/control-ui-link-reader.js";
 import { resolveLinkReaderTarget, EMPTY_LINK_READERS } from "../components/link-reader-target.ts";
 import {
-  gitHubFallbacks,
   LINK_READER_PANEL_TOGGLE_EVENT,
   type LinkReaderPanelToggleDetail,
 } from "../components/panel-toggle-contract.ts";
@@ -10,6 +8,7 @@ import { canCallGatewayMethod } from "../lib/gateway-methods.ts";
 import { shouldHandleNavigationClick } from "../lib/navigation-click.ts";
 import { reserveExternalWindowForDeferredNavigation } from "../lib/open-external-url.ts";
 import { listen } from "../lib/reactive/listener.ts";
+import { showToast } from "../lib/toast.ts";
 import type { ApplicationGatewaySnapshot } from "./gateway.ts";
 
 const readerCatalogs = new WeakMap<
@@ -40,7 +39,8 @@ export function availableLinkReaders(
   }
   const retained: ControlUiLinkReaderDescriptor[] = [];
   for (const reader of capabilities?.controlUiLinkReaders ?? EMPTY_LINK_READERS) {
-    const { detailMethod } = reader.linkReader;
+    const metadata = reader.linkReader;
+    const { detailMethod } = metadata;
     if (
       !capabilities?.methods?.includes(detailMethod) ||
       !canCallGatewayMethod(snapshot, detailMethod, "operator.read", {
@@ -52,9 +52,23 @@ export function availableLinkReaders(
     const prior = previous?.readers.find(
       (entry) => entry.pluginId === reader.pluginId && entry.id === reader.id,
     );
-    if (prior && (prior === reader || stableStringify(prior) === stableStringify(reader))) {
-      retained.push(prior);
-      continue;
+    if (prior) {
+      const old = prior.linkReader;
+      if (
+        prior.label === reader.label &&
+        prior.icon === reader.icon &&
+        old.pathPattern === metadata.pathPattern &&
+        old.detailMethod === detailMethod &&
+        old.previewMethod === metadata.previewMethod &&
+        old.imageMethod === metadata.imageMethod &&
+        old.sessionScoped === metadata.sessionScoped &&
+        old.progressive === metadata.progressive &&
+        old.hosts.length === metadata.hosts.length &&
+        old.hosts.every((host, index) => host === metadata.hosts[index])
+      ) {
+        retained.push(prior);
+        continue;
+      }
     }
     retained.push(reader);
   }
@@ -78,20 +92,22 @@ export function startLinkReaderRouting(
   snapshot: () => ApplicationGatewaySnapshot,
   options: { shouldOpenExternally?: (hostname: string) => boolean } = {},
 ) {
+  let pending: AbortController | undefined;
   const handleClick = (event: MouseEvent) => {
     if (!shouldHandleNavigationClick(event)) {
       return;
     }
     const gateway = snapshot();
-    if (gateway.phase !== "connected") {
-      return;
-    }
     const path = event.composedPath();
     const anchor = path.find(
       (element): element is HTMLAnchorElement => element instanceof HTMLAnchorElement,
     );
+    if (!anchor) {
+      return;
+    }
+    pending?.abort();
     if (
-      !anchor ||
+      gateway.phase !== "connected" ||
       options.shouldOpenExternally?.(anchor.hostname) ||
       !path.some(
         (element) => element instanceof Element && element.localName === "openclaw-app-shell",
@@ -120,20 +136,51 @@ export function startLinkReaderRouting(
         ...(activation ? { activation } : {}),
       },
     });
-    let doc: Document | null = null;
-    if (target.reader.linkReader.detailMethod === "github.detail") {
-      doc = reserveExternalWindowForDeferredNavigation()?.document ?? null;
-      gitHubFallbacks.set(request.detail, {
-        href: target.href,
-        doc,
-        timeout: window.setTimeout(() => doc?.defaultView?.close(), 15000),
-      });
+    if (target.reader.linkReader.detailMethod !== "github.detail" || !gateway.client) {
+      if (!window.dispatchEvent(request)) {
+        event.preventDefault();
+      }
+      return;
     }
-    if (!window.dispatchEvent(request)) {
-      event.preventDefault();
-    } else {
-      doc?.defaultView?.close();
-    }
+    event.preventDefault();
+    const click = new AbortController();
+    pending = click;
+    const tab = reserveExternalWindowForDeferredNavigation()?.document;
+    const link = (tab ?? document).createElement("a");
+    link.href = link.textContent = target.href;
+    link.rel = "noreferrer";
+    tab?.body.append(link);
+    const notice = document.createElement("span");
+    const timeout = window.setTimeout(() => click.abort(notice), 8000);
+    click.signal.addEventListener(
+      "abort",
+      () => {
+        window.clearTimeout(timeout);
+        if (pending === click) {
+          pending = undefined;
+        }
+        if (click.signal.reason !== notice) {
+          tab?.defaultView?.close();
+        } else if (tab?.defaultView && !tab.defaultView.closed) {
+          link.click();
+        } else {
+          link.target = "_blank";
+          link.dataset.linkReaderExternal = "";
+          notice.append(" ", link);
+          showToast({ severity: "info", message: notice, durationMs: null });
+        }
+      },
+      { once: true },
+    );
+    void import("../components/link-reader-github-fallback.ts")
+      .then(({ openGitHub }) => openGitHub(click, request, target, link, snapshot, path, notice))
+      .catch(() => click.abort(notice));
   };
-  return { dispose: listen(document, "click", handleClick) };
+  const stop = listen(document, "click", handleClick);
+  return {
+    dispose() {
+      pending?.abort();
+      stop();
+    },
+  };
 }

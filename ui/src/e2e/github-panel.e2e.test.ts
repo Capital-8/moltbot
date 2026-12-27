@@ -432,6 +432,13 @@ suite.define(() => {
       await page.context().route(pullUrl, (route) => route.fulfill({ body: "GitHub destination" }));
       await page.goto(suite.server.baseUrl + "chat");
       const original = page.url();
+      const toggles: string[] = [];
+      await page.exposeFunction("recordReaderToggle", (type: string) => toggles.push(type));
+      await page.evaluate(() =>
+        window.addEventListener("openclaw:link-reader-panel-toggle", (event) =>
+          Reflect.get(window, "recordReaderToggle")(event.type),
+        ),
+      );
       const opened = page.context().waitForEvent("page");
       await named(page, "link", "pull request").click();
       const destination = await opened;
@@ -451,6 +458,7 @@ suite.define(() => {
         "GitHub couldn’t open automatically.",
       );
       expect(await recovery.getAttribute("href")).toBe(pullUrl);
+      expect(toggles).toEqual([]);
     });
   });
 
