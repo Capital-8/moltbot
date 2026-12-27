@@ -172,6 +172,31 @@ it.each(["config.patch", "config.set", "config.apply"])(
   },
 );
 
+it.each(["config.patch", "config.set", "config.apply"])(
+  "%s verifies an SSH machine with its resolved secret",
+  async (method) => {
+    const ssh = await import("../../agents/bash-tools.exec-ssh.js");
+    using verify = vi.spyOn(ssh, "runSshMachineCommand");
+    verify.mockResolvedValue({ success: false, timedOut: true });
+    const machine = { host: "lab.example", user: "operator", port: 22 };
+    const password = { source: "env", provider: "default", id: "LAB_PASSWORD" } as const;
+    const withPassword = (value: string | typeof password): OpenClawConfig => ({
+      gateway: { nodes: { ssh: { Lab: { ...machine, password: value } } } },
+    });
+    mockPreviousConfig({ gateway: { nodes: { ssh: { Lab: machine } } } });
+    prepareSecretsRuntimeSnapshotMock.mockResolvedValueOnce({
+      config: withPassword("resolved-placeholder"),
+    });
+    await runWrite(method, withPassword(password));
+    expect(verify.mock.calls[0]?.[0].machine.settings.password).toBe("resolved-placeholder");
+
+    verify.mockRestore();
+    const { respond } = await runWrite(method, withPassword(password));
+    expectRpcError(respond, { message: expect.stringContaining("gateway.nodes.ssh.Lab.password") });
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+  },
+);
+
 describe("config shared auth disconnects", () => {
   it.each([
     { method: "config.patch", claimed: true },

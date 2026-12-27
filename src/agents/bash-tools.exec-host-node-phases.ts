@@ -55,6 +55,7 @@ import {
   formatNodeInvokeFailureToolResult,
   invokeNodeSystemRun,
 } from "./bash-tools.exec-host-node-failure.js";
+import { resolveCurrentSshMachine } from "./bash-tools.exec-host-node-policy.js";
 import type { ExecuteNodeHostCommandParams } from "./bash-tools.exec-host-node.types.js";
 import { appendExecTimeoutRetryGuidance, renderExecUpdateText } from "./bash-tools.exec-output.js";
 import type { ExecToolDetails } from "./bash-tools.exec-result.types.js";
@@ -264,7 +265,7 @@ export function buildNodeSystemRunInvoke(params: {
     return async () => {
       const { runSshMachineCommand } = await import("./bash-tools.exec-ssh.js");
       return runSshMachineCommand({
-        machine,
+        machine: resolveCurrentSshMachine({ machine, agentId: request.agentId }),
         argv: prepared.argv,
         timeoutMs: prepared.runTimeoutMs,
         signal: request.signal,

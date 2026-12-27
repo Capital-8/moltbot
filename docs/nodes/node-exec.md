@@ -58,9 +58,9 @@ To run individual commands on a computer without installing OpenClaw there, save
 The remote account needs a working SSH login and `/bin/sh`. OpenClaw uses the account's existing files and permissions.
 It does not copy your workspace or keep a shell open between calls.
 
-1. On the computer running OpenClaw, make sure its service account can sign in with an SSH key without a password prompt. Use a real host name or IP address. OpenClaw uses an isolated SSH configuration, so aliases from your personal SSH config do not apply.
+1. Choose how to sign in. Save a [password or private key](#sign-in-with-a-password-or-private-key) with the machine, or leave both out to use the SSH keys OpenClaw's service account already has. Those keys must work without a password prompt. Use a real host name or IP address. OpenClaw uses an isolated SSH configuration, so aliases from your personal SSH config do not apply.
 2. Verify the host key with the person who manages the machine. Add the verified key to the service account's `known_hosts`. If a key changes, verify the replacement before updating that file.
-3. As an admin, open **Settings → Devices → Connect a device → Use SSH**. Enter a name such as `Lab`, the address, port, and SSH username. Select **Verify and save**. OpenClaw checks the connection before saving the entry in `gateway.nodes.ssh`.
+3. As an admin, open **Settings → Devices → Connect a device → Use SSH**. Enter a name such as `Lab`, the address, port, SSH username, and any password or key. Select **Verify and save**. OpenClaw checks the connection before saving the entry in `gateway.nodes.ssh`.
 4. Open **Systems → Command center** to see the machine alongside paired devices. SSH connects on demand. It does not report live measurements or host a full OpenClaw worker.
 
 In the Control UI, admins can type `/devices` in a new or existing chat and choose a saved SSH machine.
@@ -89,6 +89,53 @@ Names are case-sensitive. Use `[]` to allow no saved machines. Update the list i
 This list controls only the saved destinations in `exec`. An agent with unrestricted local shell access can still use other programs available to that account.
 
 Full access runs SSH commands directly. When approval is required, it applies to one call, and a paired device's saved approvals do not count. If SSH times out, check the remote machine before retrying because the command may still be running.
+
+### Sign in with a password or private key
+
+All fields are optional. Add them in the machine form or to `gateway.nodes.ssh.<name>`:
+
+| Key                  | Value                                                   |
+| -------------------- | ------------------------------------------------------- |
+| `password`           | Account password.                                       |
+| `identityData`       | Private key contents, in a format your `ssh` can read.  |
+| `identityPassphrase` | Passphrase for `identityData`, if the key is encrypted. |
+
+Each value can be text or a [SecretRef](/gateway/secrets). This example reads both from [1Password](/plugins/onepassword#configure-secretrefs):
+
+```json5
+{
+  gateway: {
+    nodes: {
+      ssh: {
+        Lab: {
+          host: "lab.example.com",
+          user: "deploy",
+          port: 22,
+          identityData: {
+            source: "exec",
+            provider: "onepassword",
+            id: "op://Automation/Lab SSH/private key",
+          },
+          password: {
+            source: "exec",
+            provider: "onepassword",
+            id: "op://Automation/Lab SSH/password",
+          },
+        },
+      },
+    },
+  },
+}
+```
+
+- With both a key and a password, OpenClaw offers the key first. The password is used if the machine rejects the key or requires both.
+- Once a machine has a password or key, OpenClaw uses only that. It does not try the service account's keys or SSH agent.
+- If a value cannot be read, commands on that machine stop with an error that names it. Other machines keep working. Fix the value, then run `openclaw secrets reload`.
+- After you change a password or key, the next command uses the new value. Changing the address, port, or username stops commands that are waiting for approval.
+- Passwords and passphrases need OpenSSH 8.4 or later on the computer running OpenClaw, and a temporary directory that allows programs to run. They do not work when OpenClaw runs directly on Windows. Use an unencrypted key there, or run OpenClaw in WSL2.
+- One-time codes and other extra prompts are not supported.
+
+The form accepts text or an environment variable such as `${LAB_SSH_PASSWORD}`. Set other SecretRefs in the config file. To rename a machine in the form, enter its saved password or key again.
 
 ## Channel and subagent context
 

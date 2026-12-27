@@ -9,14 +9,17 @@ import {
   type RemoteShellSandboxSession,
 } from "./remote-shell-transport.js";
 import { sanitizeEnvVars } from "./sanitize-env-vars.js";
+import { sshSignInConfigLines, writeSshAskpass, type SshSignIn } from "./ssh-askpass.js";
 import type { SandboxSshConfig } from "./types.js";
 
 export type SshSandboxSettings = Omit<SandboxSshConfig, "target" | "workspaceRoot"> & {
   target: string;
+  signIn?: SshSignIn;
 };
 
 export type SshSandboxSession = {
   command: string;
+  env?: NodeJS.ProcessEnv;
   configPath: string;
   host: string;
   assertCurrent?: () => void;
@@ -60,11 +63,9 @@ export async function createSshSandboxSessionFromConfigText(params: {
   if (!host) {
     throw new Error("Failed to parse SSH config output.");
   }
-  return await createSshSandboxSession(
-    params.command?.trim() || "ssh",
-    host,
-    () => params.configText,
-  );
+  return await createSshSandboxSession(params.command?.trim() || "ssh", host, () => ({
+    configText: params.configText,
+  }));
 }
 
 export async function createSshSandboxSessionFromSettings(
@@ -96,11 +97,12 @@ export async function createSshSandboxSessionFromSettings(
       assertSshConfigLineValue(identityFile, "identityFile");
       assertSshConfigLineValue(certificateFile, "certificateFile");
       assertSshConfigLineValue(knownHostsFile, "knownHostsFile");
+      const env = settings.signIn && (await writeSshAskpass(configDir, settings.signIn));
       const lines = [
         "Host openclaw-sandbox",
         `  HostName ${parsed.host}`,
         `  Port ${parsed.port}`,
-        "  BatchMode yes",
+        `  BatchMode ${env ? "no" : "yes"}`,
         "  ConnectTimeout 5",
         "  ServerAliveInterval 15",
         "  ServerAliveCountMax 3",
@@ -124,7 +126,10 @@ export async function createSshSandboxSessionFromSettings(
       if (identityFile || certificateFile) {
         lines.push("  IdentitiesOnly yes");
       }
-      return `${lines.join("\n")}\n`;
+      if (settings.signIn) {
+        lines.push(...sshSignInConfigLines(settings.signIn, identityFile !== undefined));
+      }
+      return { configText: `${lines.join("\n")}\n`, env };
     },
   );
 }
@@ -144,7 +149,7 @@ function commandSession(session: SshSandboxSession): RemoteShellSandboxSession {
         session.host,
         remoteCommand,
       ],
-      env: sanitizeEnvVars(process.env).allowed,
+      env: { ...sanitizeEnvVars(process.env).allowed, ...session.env },
     }),
     assertCurrent: session.assertCurrent,
     prepareCurrent: session.prepareCurrent,
@@ -178,18 +183,21 @@ function parseSshConfigHost(configText: string): string | null {
   return hostMatch?.[1]?.trim() || null;
 }
 
+type SshSessionConfig = { configText: string; env?: NodeJS.ProcessEnv };
+
 async function createSshSandboxSession(
   command: string,
   host: string,
-  buildConfigText: (configDir: string) => string | Promise<string>,
+  buildConfig: (configDir: string) => SshSessionConfig | Promise<SshSessionConfig>,
 ): Promise<SshSandboxSession> {
   const configDir = await fs.mkdtemp(
     path.join(path.resolve(resolvePreferredOpenClawTmpDir()), "openclaw-sandbox-ssh-"),
   );
   const configPath = path.join(configDir, "config");
   try {
-    await writePrivateFile(configPath, await buildConfigText(configDir));
-    return { command, configPath, host };
+    const { configText, env } = await buildConfig(configDir);
+    await writePrivateFile(configPath, configText);
+    return { command, configPath, host, ...(env ? { env } : {}) };
   } catch (error) {
     await fs.rm(configDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;

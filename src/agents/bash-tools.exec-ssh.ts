@@ -7,6 +7,7 @@ import {
   disposeSshSandboxSession,
   runSshSandboxCommand,
 } from "./sandbox/ssh.js";
+import { resolveSshMachineCredentials } from "./ssh-machine-credentials.js";
 
 export type ExecMachine = {
   name: string;
@@ -23,6 +24,7 @@ export async function runSshMachineCommand(params: {
   if (!command) {
     throw new Error("OpenClaw couldn’t find the SSH client on this computer.");
   }
+  const credentials = resolveSshMachineCredentials(params.machine);
   const timeout = params.timeoutMs > 0 ? AbortSignal.timeout(params.timeoutMs) : undefined;
   const { user, host, port } = params.machine.settings;
   const session = await createSshSandboxSessionFromSettings({
@@ -30,6 +32,13 @@ export async function runSshMachineCommand(params: {
     command,
     strictHostKeyChecking: true,
     updateHostKeys: false,
+    ...(credentials && {
+      identityData: credentials.identityData,
+      signIn: {
+        identityPassphrase: credentials.identityPassphrase,
+        password: credentials.password,
+      },
+    }),
   });
   try {
     const { code, stdout, stderr } = await runSshSandboxCommand({

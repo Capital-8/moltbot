@@ -1,0 +1,153 @@
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeTempDir } from "../../test/helpers/temp-dir.js";
+import * as sshClient from "../infra/ssh-client.js";
+import * as tmpDir from "../infra/tmp-openclaw-dir.js";
+import { runSshMachineCommand, type ExecMachine } from "./bash-tools.exec-ssh.js";
+
+const tempDirs: string[] = [];
+const password = `pw-${randomBytes(12).toString("hex")} "$x\\`;
+const passphrase = `pp-${randomBytes(12).toString("hex")}`;
+const pem = (cipher?: string) =>
+  generateKeyPairSync("ed25519").privateKey.export({
+    type: "pkcs8",
+    format: "pem",
+    ...(cipher ? { cipher, passphrase } : {}),
+  }) as string;
+const identityData = pem();
+const encryptedIdentity = pem("aes-256-cbc");
+
+const FAKE_SSH = `#!/bin/sh
+dir=\${2%/*}
+echo "argv=$*"
+sed 's/^/config:/' "$2"
+echo "force=$SSH_ASKPASS_REQUIRE"
+ls -l "$dir" | sed 's/^/ls:/'
+test -n "$SSH_ASKPASS" || exit 0
+for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "Verification code: "; do
+  echo "answer[$prompt]=$("$SSH_ASKPASS" "$prompt")"
+done
+`;
+
+async function run(
+  credentials: Partial<ExecMachine["settings"]>,
+  script = FAKE_SSH,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {},
+) {
+  const root = makeTempDir(tempDirs, "ssh-machine-");
+  const scratch = path.join(root, "scratch");
+  const command = path.join(root, "ssh");
+  await fs.mkdir(scratch);
+  await fs.writeFile(command, script, { mode: 0o700 });
+  vi.spyOn(sshClient, "resolveSshClient").mockReturnValue(command);
+  vi.spyOn(tmpDir, "resolvePreferredOpenClawTmpDir").mockReturnValue(scratch);
+  const settled = await runSshMachineCommand({
+    machine: { name: "Lab", settings: { host: "lab", user: "dev", port: 22, ...credentials } },
+    argv: ["true"],
+    timeoutMs: options.timeoutMs ?? 10_000,
+    signal: options.signal,
+  }).then(
+    (result) => ({ result, error: "" }),
+    (error: unknown) => ({ result: undefined, error: String(error) }),
+  );
+  expect(await fs.readdir(scratch)).toEqual([]);
+  return { ...settled, output: settled.result?.stdout ?? "" };
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
+
+describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
+  it("leaves machines without credentials on the service account's SSH setup", async () => {
+    const { output } = await run({});
+    expect(output).toContain("config:  BatchMode yes");
+    expect(output).toContain("config:  StrictHostKeyChecking yes");
+    expect(output).toContain("force=\n");
+    expect(output).not.toMatch(
+      /Identit|PreferredAuthentications|PubkeyAuthentication|NumberOfPasswordPrompts/,
+    );
+  });
+
+  it("answers only password prompts and keeps the password out of argv and config", async () => {
+    const { output } = await run({ password });
+    expect(output).toContain("config:  BatchMode no");
+    expect(output).toContain("config:  StrictHostKeyChecking yes");
+    expect(output).toContain("config:  PubkeyAuthentication no");
+    expect(output).toContain("config:  PreferredAuthentications password,keyboard-interactive");
+    expect(output).toContain("force=force");
+    expect(output).toContain(`answer[dev@lab's password: ]=${password}\n`);
+    expect(output).toContain(`answer[(dev@lab) Password: ]=${password}\n`);
+    expect(output).toMatch(/answer\[Enter passphrase [^\]]*\]=\n/);
+    expect(output).toContain("answer[Enter new UNIX password: ]=\n");
+    expect(output).toContain("answer[Verification code: ]=\n");
+    expect(output).toMatch(/ls:-rw------- .* password/);
+    expect(output).toMatch(/ls:-rwx------ .* askpass/);
+    const beforeAnswers = output.slice(0, output.indexOf("answer["));
+    expect(beforeAnswers).not.toContain(password);
+  });
+
+  it("offers a key without enabling prompts", async () => {
+    const { output } = await run({ identityData });
+    expect(output).toContain("config:  BatchMode yes");
+    expect(output).toMatch(/config: {2}IdentityFile .*\/identity/);
+    expect(output).toContain("config:  IdentitiesOnly yes");
+    expect(output).toContain("config:  IdentityAgent none");
+    expect(output).toContain("config:  PreferredAuthentications publickey\n");
+    expect(output).toMatch(/ls:-rw------- .* identity/);
+  });
+
+  it("combines an encrypted key with a password", async () => {
+    const { output } = await run({
+      identityData: encryptedIdentity,
+      identityPassphrase: passphrase,
+      password: `${password}\n`,
+    });
+    expect(output).toContain(
+      "config:  PreferredAuthentications publickey,password,keyboard-interactive",
+    );
+    expect(output).toMatch(new RegExp(`answer\\[Enter passphrase [^\\]]*\\]=${passphrase}\\n`));
+    expect(output).toContain(`answer[dev@lab's password: ]=${password}\n`);
+  });
+
+  it.each([
+    ["object ref", { password: { source: "env", provider: "default", id: "MISSING" } }],
+    ["env reference", { password: "${MISSING}" }],
+    ["empty value", { password: "", identityData }],
+  ] satisfies [string, Partial<ExecMachine["settings"]>][])(
+    "stops before connecting when the password is an unresolved %s",
+    async (_, credentials) => {
+      const { error } = await run(credentials);
+      expect(error).toContain('SSH machine "Lab" can’t sign in');
+      expect(error).toContain("gateway.nodes.ssh.Lab.password is unavailable");
+    },
+  );
+
+  it.each([
+    ["encrypted key", { identityData: encryptedIdentity }, "private key is encrypted"],
+    ["passphrase alone", { identityPassphrase: passphrase }, "without a private key"],
+    ["multiline password", { password: `${password}\nsecond` }, "must be one line"],
+  ])("explains an unusable %s without repeating it", async (_, credentials, message) => {
+    const { error } = await run(credentials);
+    expect(error).toContain(message);
+    for (const value of Object.values(credentials)) {
+      expect(error).not.toContain(value);
+    }
+  });
+
+  it("removes sign-in files after a rejected login, timeout and cancellation", async () => {
+    expect((await run({ password }, "#!/bin/sh\nexit 255\n")).result).toMatchObject({
+      success: false,
+      exitCode: null,
+    });
+    const hang = "#!/bin/sh\nexec sleep 30\n";
+    expect((await run({ password }, hang, { timeoutMs: 100 })).result).toMatchObject({
+      timedOut: true,
+    });
+    const signal = AbortSignal.timeout(100);
+    expect((await run({ password }, hang, { signal })).error).toContain("Abort");
+  });
+});

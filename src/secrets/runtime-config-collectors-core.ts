@@ -319,6 +319,24 @@ function collectGatewayAssignments(params: ConfigCollectorParams): void {
       },
     });
   }
+  const machines =
+    isRecord(gateway.nodes) && isRecord(gateway.nodes.ssh) ? gateway.nodes.ssh : undefined;
+  for (const [name, machine] of Object.entries(machines ?? {})) {
+    if (!isRecord(machine)) {
+      continue;
+    }
+    for (const key of ["identityData", "identityPassphrase", "password"] as const) {
+      collect(machine, key, `${appendConfigPathSegment("gateway.nodes.ssh", name)}.${key}`, {
+        owner: {
+          ownerKind: "capability",
+          ownerId: `ssh-machine:${name}`,
+          requiredForGateway: false,
+          disposition: "isolate",
+          contract: machine,
+        },
+      });
+    }
+  }
 }
 
 function collectProviderRequestAssignments(params: {
