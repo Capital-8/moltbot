@@ -347,6 +347,7 @@ export async function resolveClawHubInstallSpecsForUpdateChannel(params: {
   }
   const { fetchClawHubPackageDetail, resolveLatestVersionFromPackage } =
     await import("../infra/clawhub-packages.js");
+  let compatibleVersion: string | undefined;
   try {
     const detail = await fetchClawHubPackageDetail({
       name: parsed.name,
@@ -358,10 +359,16 @@ export async function resolveClawHubInstallSpecsForUpdateChannel(params: {
     if (selectNpmChannelVersion(beta, latest) === latest) {
       return { installSpec: params.spec, recordSpec: params.spec };
     }
+    const { resolveCompatibleClawHubBetaChannelVersion } = await import("./clawhub.js");
+    compatibleVersion = await resolveCompatibleClawHubBetaChannelVersion({
+      detail,
+      betaVersion: beta.version ?? "beta",
+      baseUrl: params.baseUrl,
+      timeoutMs: params.timeoutMs,
+    });
   } catch {}
-  const betaSpec = `clawhub:${parsed.name}@beta`;
   return {
-    installSpec: betaSpec,
+    installSpec: `clawhub:${parsed.name}@${compatibleVersion ?? "beta"}`,
     recordSpec: params.spec,
     fallbackSpec: params.spec,
   };

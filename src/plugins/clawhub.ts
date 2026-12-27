@@ -72,6 +72,7 @@ import {
   type PluginInstallLogger,
 } from "./clawhub-presentation.js";
 import { prepareClawHubInstalledRetention } from "./clawhub-retained-install.js";
+import { resolvePrereleaseChannel } from "./install-npm-metadata.js";
 import type { InstallSafetyOverrides } from "./install-security-scan.js";
 import { copyPluginInstallTransactionRequest } from "./install-transaction.js";
 import type { PluginInstallArtifactCallbacks } from "./install-types.js";
@@ -520,6 +521,92 @@ function validateClawHubReleaseCompatibility(
   return null;
 }
 
+async function findNewestCompatibleClawHubRelease(
+  params: Parameters<typeof resolveCompatiblePackageVersion>[0] & {
+    belowVersion: string;
+    runtimeVersion: string;
+    isCandidate: (version: string) => boolean;
+  },
+): Promise<
+  | { release: { ok: true } & ClawHubInstallArtifactDecision }
+  | { failure?: { target: string; error: unknown } }
+> {
+  const name = params.detail.package?.name ?? "";
+  let target = `${name} versions`;
+  try {
+    const versions: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await listClawHubPackageVersions({ ...params, name, limit: 100, cursor });
+      versions.push(...page.items.map((item) => item.version));
+      cursor = page.nextCursor && page.nextCursor !== cursor ? page.nextCursor : undefined;
+    } while (cursor);
+    const candidates = versions
+      .filter(
+        (version) =>
+          isExactSemverVersion(version) &&
+          comparePackageUpdateVersions(version, params.belowVersion) < 0 &&
+          params.isCandidate(version),
+      )
+      .toSorted((left, right) => comparePackageUpdateVersions(right, left));
+    for (const version of candidates) {
+      target = `${name}@${version}`;
+      const candidate = await resolveCompatiblePackageVersion({
+        ...params,
+        requestedVersion: version,
+      });
+      if (!candidate.ok) {
+        if (candidate.code === CLAWHUB_INSTALL_ERROR_CODE.VERSION_NOT_FOUND) {
+          continue;
+        }
+        throw new Error(candidate.error);
+      }
+      if (
+        candidate.version === version &&
+        normalizeClawHubClawPackInstallFields(candidate.clawpack).clawpackSha256 &&
+        !validateClawHubReleaseCompatibility(name, candidate.compatibility, params.runtimeVersion)
+      ) {
+        return { release: candidate };
+      }
+    }
+  } catch (error) {
+    return { failure: { target, error } };
+  }
+  return {};
+}
+
+export async function resolveCompatibleClawHubBetaChannelVersion(params: {
+  detail: ClawHubPackageDetail;
+  betaVersion: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+}): Promise<string | undefined> {
+  const runtimeVersion = resolveCompatibilityHostVersion();
+  const beta = await resolveCompatiblePackageVersion({
+    ...params,
+    requestedVersion: params.betaVersion,
+  });
+  if (
+    !beta.ok ||
+    !normalizeOpenClawVersionBase(runtimeVersion) ||
+    !validateClawHubReleaseCompatibility(
+      params.detail.package?.name ?? "",
+      beta.compatibility,
+      runtimeVersion,
+    )
+  ) {
+    return undefined;
+  }
+  const search = await findNewestCompatibleClawHubRelease({
+    ...params,
+    belowVersion: beta.version,
+    runtimeVersion,
+    isCandidate: (version) =>
+      !isPrereleaseSemverVersion(version) || resolvePrereleaseChannel(version) === "beta",
+  });
+  return "release" in search ? search.release.version : undefined;
+}
+
 async function resolveCompatibleCodePluginUpdate(
   params: Parameters<typeof resolveCompatiblePackageVersion>[0] & {
     spec: string;
@@ -545,58 +632,24 @@ async function resolveCompatibleCodePluginUpdate(
   ) {
     return undefined;
   }
-  let target = `${pkg.name} versions`;
-  try {
-    const versions: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await listClawHubPackageVersions({
-        ...params,
-        name: pkg.name,
-        limit: 100,
-        cursor,
-      });
-      versions.push(...page.items.map((item) => item.version));
-      cursor = page.nextCursor && page.nextCursor !== cursor ? page.nextCursor : undefined;
-    } while (cursor);
-    const candidates = versions
-      .filter(
-        (version) =>
-          isExactSemverVersion(version) &&
-          !isPrereleaseSemverVersion(version) &&
-          comparePackageUpdateVersions(version, latest.version) < 0 &&
-          acceptCodePluginUpdate(version),
-      )
-      .toSorted((left, right) => comparePackageUpdateVersions(right, left));
-    for (const version of candidates) {
-      target = `${pkg.name}@${version}`;
-      const candidate = await resolveCompatiblePackageVersion({
-        ...params,
-        requestedVersion: version,
-      });
-      if (!candidate.ok) {
-        if (candidate.code === CLAWHUB_INSTALL_ERROR_CODE.VERSION_NOT_FOUND) {
-          continue;
-        }
-        throw new Error(candidate.error);
-      }
-      if (
-        candidate.version === version &&
-        normalizeClawHubClawPackInstallFields(candidate.clawpack).clawpackSha256 &&
-        !validateClawHubReleaseCompatibility(pkg.name, candidate.compatibility, runtimeVersion)
-      ) {
-        params.logger?.warn?.(
-          sanitizeTerminalText(
-            `Resolved ${params.spec} to ${pkg.name}@${latest.version}, but that version is incompatible with this OpenClaw runtime (${runtimeVersion}); using newest compatible ${target}.`,
-          ),
-        );
-        return candidate;
-      }
-    }
-  } catch (error) {
+  const search = await findNewestCompatibleClawHubRelease({
+    ...params,
+    belowVersion: latest.version,
+    isCandidate: (version) =>
+      !isPrereleaseSemverVersion(version) && acceptCodePluginUpdate(version),
+  });
+  if ("release" in search) {
     params.logger?.warn?.(
       sanitizeTerminalText(
-        `Could not inspect ${target} while looking for a compatible plugin version: ${formatErrorMessage(error)}`,
+        `Resolved ${params.spec} to ${pkg.name}@${latest.version}, but that version is incompatible with this OpenClaw runtime (${runtimeVersion}); using newest compatible ${pkg.name}@${search.release.version}.`,
+      ),
+    );
+    return search.release;
+  }
+  if (search.failure) {
+    params.logger?.warn?.(
+      sanitizeTerminalText(
+        `Could not inspect ${search.failure.target} while looking for a compatible plugin version: ${formatErrorMessage(search.failure.error)}`,
       ),
     );
   }

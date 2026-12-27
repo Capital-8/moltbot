@@ -502,3 +502,87 @@ it("applies the stable channel floor before it selects a compatible ClawHub rele
     );
   });
 });
+
+it.each([
+  { installed: "2026.12.12", next: "2026.12.14-beta.1" },
+  { installed: "2026.12.13", next: "2026.12.13" },
+  { installed: "2026.12.14-beta.1", next: "2026.12.14-beta.1" },
+])(
+  "beta channel installs the newest compatible ClawHub release when beta needs a newer OpenClaw ($installed)",
+  async ({ installed, next }) => {
+    await withPluginState("clawhub-beta-compatible", async (state) => {
+      vi.stubEnv("OPENCLAW_COMPATIBILITY_HOST_VERSION", "2026.12.14");
+      const installPath = await writeInstalledFiles(state, nativeEntries(installed));
+      const { integrity, archivePath } = await mockRelease(nativeEntries(next), next);
+      const sha256Hex = Buffer.from(integrity.slice("sha256-".length), "base64").toString("hex");
+      vi.spyOn(packages, "fetchClawHubPackageDetail").mockResolvedValue({
+        package: {
+          name: "demo",
+          displayName: "Demo",
+          family: "code-plugin",
+          channel: "community",
+          isOfficial: false,
+          createdAt: 0,
+          updatedAt: 0,
+          latestVersion: "2026.12.13",
+          tags: { latest: "2026.12.13", beta: "2026.12.15-beta.1" },
+        },
+      });
+      vi.spyOn(packages, "fetchClawHubPackageArtifact").mockImplementation(async (request) => {
+        const version =
+          { latest: "2026.12.13", beta: "2026.12.15-beta.1" }[request.version] ?? request.version;
+        return clawHubVersionMetadata({
+          version,
+          artifact: { kind: "npm-pack", format: "tgz", sha256: sha256Hex },
+          compatibility: { pluginApiRange: `>=${version}` },
+        });
+      });
+      vi.spyOn(artifacts, "downloadClawHubPackageArchive").mockResolvedValue({
+        archivePath,
+        integrity,
+        artifact: "clawpack",
+        sha256Hex,
+        clawpackHeaderSha256: sha256Hex,
+        cleanup: async () => {},
+      });
+      vi.spyOn(packages, "fetchClawHubPackageSecurity").mockImplementation(
+        async ({ name, version }) => clawHubSecurityResponse(name, version),
+      );
+      vi.spyOn(packages, "listClawHubPackageVersions").mockResolvedValue({
+        items: ["2026.12.15-beta.1", "2026.12.14-beta.1", "2026.12.13", "2026.12.12"].map(
+          (version) => ({ version }),
+        ),
+        nextCursor: null,
+      });
+      const config = singleInstallConfig("demo", {
+        source: "clawhub",
+        spec: "clawhub:demo",
+        version: installed,
+        installPath,
+        clawhubUrl: "https://clawhub.ai",
+        clawhubPackage: "demo",
+        clawhubFamily: "code-plugin",
+        artifactKind: "npm-pack",
+        integrity: installed === next ? integrity : undefined,
+      });
+      const update = (dryRun: boolean) =>
+        updateNpmInstalledPlugins({
+          config,
+          dryRun,
+          updateChannel: "beta",
+          onCapabilityConsent: acceptCapabilities,
+        });
+      const status = installed === next ? "unchanged" : "updated";
+      expect((await update(true)).outcomes).toMatchObject([{ status }]);
+      const result = await update(false);
+      expect(result.outcomes).toMatchObject([{ status, nextVersion: next }]);
+      expect(result.config.plugins?.installs?.demo).toMatchObject({
+        spec: "clawhub:demo",
+        version: next,
+      });
+      expect(await fs.readFile(path.join(installPath, "package.json"), "utf8")).toBe(
+        nativeEntries(next)["package.json"],
+      );
+    });
+  },
+);
