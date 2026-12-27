@@ -131,7 +131,9 @@ Each value can be text or a [SecretRef](/gateway/secrets). This example reads bo
 - With both a key and a password, OpenClaw offers the key first. The password is used if the machine rejects the key or requires both.
 - Once a machine has a password or key, OpenClaw uses only that. It does not try the service account's keys or SSH agent.
 - If a value cannot be read, commands on that machine stop with an error that names it. Other machines keep working. Fix the value, then run `openclaw secrets reload`.
-- After you change a password or key, the next command uses the new value. Changing the address, port, or username stops commands that are waiting for approval.
+- If a reload cannot read a value that worked before, OpenClaw keeps using the last working value until you restart it. See [Degraded and recovered signals](/gateway/secrets/operations#degraded-and-recovered-signals).
+- After a changed password or key is loaded, the next command uses it. Changing the address, port, or username stops commands that are waiting for approval.
+- To change the address, port, or username of a machine with a saved password, enter the password again in the same change. This keeps a saved password from being sent to a different machine.
 - Passwords and passphrases need OpenSSH 8.4 or later on the computer running OpenClaw, and a temporary directory that allows programs to run. They do not work when OpenClaw runs directly on Windows. Use an unencrypted key there, or run OpenClaw in WSL2.
 - One-time codes and other extra prompts are not supported.
 

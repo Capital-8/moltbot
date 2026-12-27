@@ -332,6 +332,7 @@ function collectGatewayAssignments(params: ConfigCollectorParams): void {
           ownerId: `ssh-machine:${name}`,
           requiredForGateway: false,
           disposition: "isolate",
+          isolateAnyFailure: true,
           contract: machine,
         },
       });

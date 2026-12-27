@@ -6,7 +6,11 @@ import {
   disposeSshSandboxSession,
   runSshSandboxCommand,
 } from "./sandbox/ssh.js";
-import { resolveSshMachineCredentials, type ExecMachine } from "./ssh-machine-credentials.js";
+import {
+  resolveSshMachineCredentials,
+  SshMachineCredentialError,
+  type ExecMachine,
+} from "./ssh-machine-credentials.js";
 
 export async function runSshMachineCommand(params: {
   machine: ExecMachine;
@@ -45,6 +49,18 @@ export async function runSshMachineCommand(params: {
           : (timeout ?? params.signal),
     });
     const errorOutput = stderr.toString("utf8");
+    if (
+      code === 255 &&
+      credentials &&
+      stdout.length === 0 &&
+      errorOutput.startsWith(`${user}@${host}: Permission denied (`) &&
+      /^[^\r\n]+\)\.\s*$/.test(errorOutput)
+    ) {
+      throw new SshMachineCredentialError(
+        params.machine.name,
+        "the machine rejected the saved password or key. The command did not run.",
+      );
+    }
     if (code === 255) {
       return {
         success: false,

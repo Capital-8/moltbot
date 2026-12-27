@@ -31,6 +31,7 @@ import {
 } from "../../config/runtime-schema.js";
 import { lookupConfigSchema } from "../../config/schema.js";
 import { projectRuntimeChangesOntoSource } from "../../config/source-value-projection.js";
+import { findSshMachineWithMovedPassword } from "../../config/ssh-machine-password.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { redactToolDetail } from "../../logging/redact.js";
@@ -195,6 +196,9 @@ async function prepareConfigReplacementOrRespond(
     respondError(respond, ErrorCodes.INVALID_REQUEST, parsedRes.error);
     return null;
   }
+  if (respondIfSshPasswordMoves({ submitted: parsedRes.parsed, saved: snapshot.config, respond })) {
+    return null;
+  }
   const uiHints = loadGatewayConfigRedactionHints();
   const restored = restoreRedactedValues(parsedRes.parsed, snapshot.config, uiHints);
   if (!restored.ok) {
@@ -225,6 +229,24 @@ async function prepareConfigReplacementOrRespond(
     writeConfig: validatedSubmission.validationCandidate,
     uiHints,
   };
+}
+
+function respondIfSshPasswordMoves(params: {
+  submitted: unknown;
+  saved: OpenClawConfig;
+  partial?: boolean;
+  respond: RespondFn;
+}): boolean {
+  const name = findSshMachineWithMovedPassword(params);
+  if (name === undefined) {
+    return false;
+  }
+  respondError(
+    params.respond,
+    ErrorCodes.INVALID_REQUEST,
+    `To change the address, port, or username of SSH machine "${name}", enter its password again in the same change, or remove the saved password.`,
+  );
+  return true;
 }
 
 function listExplicitAgentRosterIds(config: OpenClawConfig): string[] {
@@ -668,6 +690,16 @@ export const configHandlers: GatewayRequestHandlers = {
         ErrorCodes.INVALID_REQUEST,
         "config base hash required; re-run config.get and retry",
       );
+      return;
+    }
+    if (
+      respondIfSshPasswordMoves({
+        submitted: normalizedPatch,
+        saved: snapshot.config,
+        partial: true,
+        respond,
+      })
+    ) {
       return;
     }
     const replacePaths = normalizeConfigPatchReplacePaths(params.replacePaths);

@@ -173,6 +173,29 @@ it.each(["config.patch", "config.set", "config.apply"])(
 );
 
 it.each(["config.patch", "config.set", "config.apply"])(
+  "%s refuses to send a saved SSH password to a changed destination",
+  async (method) => {
+    const ssh = await import("../../agents/bash-tools.exec-ssh.js");
+    using verify = vi.spyOn(ssh, "runSshMachineCommand");
+    verify.mockResolvedValue({ success: false, timedOut: true });
+    const machine = { host: "lab.example", user: "operator", port: 22 };
+    const save = (settings: typeof machine & { password?: string }) =>
+      runWrite(method, { gateway: { nodes: { ssh: { Lab: settings } } } });
+    mockPreviousConfig({
+      gateway: { nodes: { ssh: { Lab: { ...machine, password: "saved-placeholder" } } } },
+    });
+    for (const change of [{ host: "other.example" }, { user: "other" }, { port: 2222 }]) {
+      const retained = method === "config.patch" ? {} : { password: "__OPENCLAW_REDACTED__" };
+      const { respond } = await save({ ...machine, ...change, ...retained });
+      expectRpcError(respond, { message: expect.stringContaining("enter its password again") });
+    }
+    expect(verify).not.toHaveBeenCalled();
+    await save({ ...machine, host: "other.example", password: "saved-placeholder" });
+    expect(verify).toHaveBeenCalledOnce();
+  },
+);
+
+it.each(["config.patch", "config.set", "config.apply"])(
   "%s verifies an SSH machine with its resolved secret",
   async (method) => {
     const ssh = await import("../../agents/bash-tools.exec-ssh.js");

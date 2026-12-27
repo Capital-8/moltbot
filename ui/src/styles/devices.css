@@ -399,9 +399,6 @@ textarea.device-allowlist__input.settings-input {
 .ssh-machine-credentials > small {
   display: block;
 }
-.ssh-machine-credentials summary {
-  cursor: pointer;
-}
 .ssh-machine-credential {
   display: grid;
   justify-items: start;

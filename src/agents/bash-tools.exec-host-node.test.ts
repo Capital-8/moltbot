@@ -8,7 +8,7 @@ import type { ExecAllowlistEntry } from "../infra/exec-approvals.types.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import type { ExecuteNodeHostCommandParams } from "./bash-tools.exec-host-node.types.js";
 import { captureProcessUnhandledRejections } from "./bash-tools.exec-runtime.test-support.js";
-import type { ExecMachine } from "./ssh-machine-credentials.js";
+import { SshMachineCredentialError, type ExecMachine } from "./ssh-machine-credentials.js";
 
 const pathWarning =
   "Warning: tools.exec.pathPrepend is ignored for host=node. Configure PATH on the node host/service instead.";
@@ -982,6 +982,21 @@ describe("executeNodeHostCommand", () => {
       expect(followupMock.mock.calls[0]?.[1]).toContain("Exec denied");
     },
   );
+
+  it("says a rejected SSH sign-in did not run the command", async () => {
+    const ssh = await import("./bash-tools.exec-ssh.js");
+    using run = vi.spyOn(ssh, "runSshMachineCommand");
+    run.mockRejectedValue(new SshMachineCredentialError("Lab", "the machine rejected it."));
+    setHostPolicy("full", "off");
+    using config = vi.spyOn(await import("../config/runtime-snapshot.js"), "readRuntimeConfig");
+    config.mockReturnValue({ gateway: { nodes: { ssh: sshNodes } } });
+    listNodesMock.mockResolvedValueOnce([lab]);
+    const result = await runNode({ requestedNode: lab.nodeId, sshNodes });
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("denied before execution");
+    expect(text).toContain("the machine rejected it.");
+    expect(text).not.toContain("may have executed");
+  });
 
   it.each(["rotated", "unavailable"])(
     "uses current SSH credentials when a secret is %s during approval",

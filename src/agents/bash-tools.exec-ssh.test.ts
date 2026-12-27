@@ -27,7 +27,7 @@ sed 's/^/config:/' "$2"
 echo "force=$SSH_ASKPASS_REQUIRE"
 ls -l "$dir" | sed 's/^/ls:/'
 test -n "$SSH_ASKPASS" || exit 0
-for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "Verification code: "; do
+for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter passphrase for key '/tmp/other/identity': " "Enter new UNIX password: " "Verification code: "; do
   echo "answer[$prompt]=$("$SSH_ASKPASS" "$prompt")"
 done
 `;
@@ -111,6 +111,8 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
       "config:  PreferredAuthentications publickey,password,keyboard-interactive",
     );
     expect(output).toMatch(new RegExp(`answer\\[Enter passphrase [^\\]]*\\]=${passphrase}\\n`));
+    expect(output.split(passphrase)).toHaveLength(2);
+    expect(output).toContain("answer[Enter passphrase for key '/tmp/other/identity': ]=\n");
     expect(output).toContain(`answer[dev@lab's password: ]=${password}\n`);
   });
 
@@ -137,6 +139,18 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
     for (const value of Object.values(credentials)) {
       expect(error).not.toContain(value);
     }
+  });
+
+  it("reports a rejected login only when the command cannot have run", async () => {
+    const reply = (before: string) =>
+      `#!/bin/sh\n${before}echo "dev@lab: Permission denied (publickey,password)." >&2\nexit 255\n`;
+    expect((await run({ password }, reply(""))).error).toContain(
+      "rejected the saved password or key. The command did not run.",
+    );
+    for (const script of [reply("echo partial\n"), reply("echo earlier >&2\n")]) {
+      expect((await run({ password }, script)).result).toMatchObject({ exitCode: null });
+    }
+    expect((await run({}, reply(""))).result).toMatchObject({ exitCode: null });
   });
 
   it("removes sign-in files after a rejected login, timeout and cancellation", async () => {
