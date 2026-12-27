@@ -41,6 +41,7 @@ import {
   redactSecretDegradationReason,
 } from "../../secrets/runtime-degraded-state.js";
 import { hasSameCredentialInputs } from "../../secrets/runtime-source-contract.js";
+import { isRuntimeSshMachineSecretOwner } from "../../secrets/runtime-ssh-machine-secret-owner.js";
 import {
   prepareSecretsRuntimeSnapshot,
   type PreparedSecretsRuntimeSnapshot,
@@ -297,7 +298,7 @@ async function ensureResolvableSecretRefsOrRespond(params: {
     });
     for (const owner of snapshot.degradedOwners ?? []) {
       const reason = redactSecretDegradationReason(owner.reason);
-      if (!isRetryableSecretDegradationReason(reason)) {
+      if (!isRetryableSecretDegradationReason(reason) && !isRuntimeSshMachineSecretOwner(owner)) {
         throw new Error(reason);
       }
     }

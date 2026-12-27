@@ -136,6 +136,7 @@ Each value can be text or a [SecretRef](/gateway/secrets). This example reads bo
 - To change the address, port, or username of a machine with a saved password, enter the password again in the same change. This keeps a saved password from being sent to a different machine.
 - Passwords and passphrases need OpenSSH 8.4 or later on the computer running OpenClaw, and a temporary directory that allows programs to run. They do not work when OpenClaw runs directly on Windows. Use an unencrypted key there, or run OpenClaw in WSL2.
 - One-time codes and other extra prompts are not supported.
+- With `identityPassphrase` set, a machine that accepts passwords only through `keyboard-interactive` does not work. Use an unencrypted key there, or allow `password` sign-in on the machine.
 
 The form accepts text or an environment variable such as `${LAB_SSH_PASSWORD}`. Set other SecretRefs in the config file. To rename a machine in the form, enter its saved password or key again.
 

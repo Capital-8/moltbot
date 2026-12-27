@@ -27,7 +27,7 @@ sed 's/^/config:/' "$2"
 echo "force=$SSH_ASKPASS_REQUIRE"
 ls -l "$dir" | sed 's/^/ls:/'
 test -n "$SSH_ASKPASS" || exit 0
-for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter passphrase for key '/tmp/other/identity': " "Enter new UNIX password: " "Verification code: "; do
+for prompt in "dev@lab's password: " "(dev@lab) Password: " "Enter passphrase for key '$dir/identity': " "Enter new UNIX password: " "Verification code: "; do
   echo "answer[$prompt]=$("$SSH_ASKPASS" "$prompt")"
 done
 `;
@@ -75,10 +75,10 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
 
   it("answers only password prompts and keeps the password out of argv and config", async () => {
     const { output } = await run({ password });
-    expect(output).toContain("config:  BatchMode no");
+    expect(output).toContain("config:BatchMode no");
     expect(output).toContain("config:  StrictHostKeyChecking yes");
-    expect(output).toContain("config:  PubkeyAuthentication no");
-    expect(output).toContain("config:  PreferredAuthentications password,keyboard-interactive");
+    expect(output).toContain("config:PubkeyAuthentication no");
+    expect(output).toContain("config:PreferredAuthentications password,keyboard-interactive");
     expect(output).toContain("force=force");
     expect(output).toContain(`answer[dev@lab's password: ]=${password}\n`);
     expect(output).toContain(`answer[(dev@lab) Password: ]=${password}\n`);
@@ -93,11 +93,11 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
 
   it("offers a key without enabling prompts", async () => {
     const { output } = await run({ identityData });
-    expect(output).toContain("config:  BatchMode yes");
+    expect(output).toContain("config:BatchMode yes");
     expect(output).toMatch(/config: {2}IdentityFile .*\/identity/);
     expect(output).toContain("config:  IdentitiesOnly yes");
-    expect(output).toContain("config:  IdentityAgent none");
-    expect(output).toContain("config:  PreferredAuthentications publickey\n");
+    expect(output).toContain("config:IdentityAgent none");
+    expect(output).toContain("config:PreferredAuthentications publickey\n");
     expect(output).toMatch(/ls:-rw------- .* identity/);
   });
 
@@ -107,12 +107,9 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
       identityPassphrase: passphrase,
       password: `${password}\n`,
     });
-    expect(output).toContain(
-      "config:  PreferredAuthentications publickey,password,keyboard-interactive",
-    );
+    expect(output).toContain("config:PreferredAuthentications publickey,password\n");
+    expect(output).toContain("config:KbdInteractiveAuthentication no");
     expect(output).toMatch(new RegExp(`answer\\[Enter passphrase [^\\]]*\\]=${passphrase}\\n`));
-    expect(output.split(passphrase)).toHaveLength(2);
-    expect(output).toContain("answer[Enter passphrase for key '/tmp/other/identity': ]=\n");
     expect(output).toContain(`answer[dev@lab's password: ]=${password}\n`);
   });
 
@@ -141,17 +138,23 @@ describe.runIf(process.platform !== "win32")("SSH machine sign-in", () => {
     }
   });
 
-  it("trusts only the SSH client's own log for a rejected login", async () => {
-    const message = "dev@lab: Permission denied (publickey,password).";
-    const reply = (target: string) =>
-      `#!/bin/sh\necho "Authorized use only" >&2\necho "${message}" >>${target}\nexit 255\n`;
-    expect((await run({ password }, reply('"$4"'))).error).toContain(
+  it("reports a rejected login only when the client log rules out a session", async () => {
+    const denied = "dev@lab: Permission denied (publickey,password).";
+    const reply = (target: string, ...lines: string[]) =>
+      `#!/bin/sh\necho "Authorized use only" >&2\nprintf '%s\\n' ${lines
+        .map((line) => `"${line}"`)
+        .join(" ")} >>${target}\nexit 255\n`;
+    expect((await run({ password }, reply('"$4"', denied))).error).toContain(
       "rejected the saved password or key. The command did not run.",
     );
-    expect((await run({ password }, reply("/dev/stderr"))).result).toMatchObject({
-      exitCode: null,
-    });
-    expect((await run({}, reply("/dev/stderr"))).result).toMatchObject({ exitCode: null });
+    for (const script of [
+      reply("/dev/stderr", denied),
+      reply('"$4"', "Authenticated to lab ([192.0.2.1]:22).", denied),
+      reply('"$4"', denied, "Connection closed by remote host"),
+    ]) {
+      expect((await run({ password }, script)).result).toMatchObject({ exitCode: null });
+    }
+    expect((await run({}, reply("/dev/stderr", denied))).result).toMatchObject({ exitCode: null });
   });
 
   it("removes sign-in files after a rejected login, timeout and cancellation", async () => {

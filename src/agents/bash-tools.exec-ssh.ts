@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { formatHostForUrl } from "../infra/net/hostname.js";
 import { resolveSshClient } from "../infra/ssh-client.js";
 import {
@@ -12,6 +11,23 @@ import {
   SshMachineCredentialError,
   type ExecMachine,
 } from "./ssh-machine-credentials.js";
+import { createSshMachineSession } from "./ssh-machine-session.js";
+
+type SessionSettings = Parameters<typeof createSshSandboxSessionFromSettings>[0];
+
+async function openSession(settings: SessionSettings, machine: ExecMachine) {
+  const credentials = resolveSshMachineCredentials(machine);
+  if (credentials) {
+    return createSshMachineSession(settings, credentials);
+  }
+  const session = await createSshSandboxSessionFromSettings(settings);
+  return {
+    runCommand: (params: Omit<Parameters<typeof runSshSandboxCommand>[0], "session">) =>
+      runSshSandboxCommand({ ...params, session }),
+    readClientLog: undefined,
+    dispose: () => disposeSshSandboxSession(session),
+  };
+}
 
 export async function runSshMachineCommand(params: {
   machine: ExecMachine;
@@ -23,25 +39,19 @@ export async function runSshMachineCommand(params: {
   if (!command) {
     throw new Error("OpenClaw couldn’t find the SSH client on this computer.");
   }
-  const credentials = resolveSshMachineCredentials(params.machine);
   const timeout = params.timeoutMs > 0 ? AbortSignal.timeout(params.timeoutMs) : undefined;
   const { user, host, port } = params.machine.settings;
-  const session = await createSshSandboxSessionFromSettings({
-    target: `${user}@${formatHostForUrl(host)}:${port}`,
-    command,
-    strictHostKeyChecking: true,
-    updateHostKeys: false,
-    ...(credentials && {
-      identityData: credentials.identityData,
-      signIn: {
-        identityPassphrase: credentials.identityPassphrase,
-        password: credentials.password,
-      },
-    }),
-  });
+  const session = await openSession(
+    {
+      target: `${user}@${formatHostForUrl(host)}:${port}`,
+      command,
+      strictHostKeyChecking: true,
+      updateHostKeys: false,
+    },
+    params.machine,
+  );
   try {
-    const { code, stdout, stderr } = await runSshSandboxCommand({
-      session,
+    const { code, stdout, stderr } = await session.runCommand({
       remoteCommand: buildRemoteCommand(params.argv),
       allowFailure: true,
       signal:
@@ -51,14 +61,11 @@ export async function runSshMachineCommand(params: {
     });
     const errorOutput = stderr.toString("utf8");
     if (code === 255) {
-      const clientLog = session.clientLogPath
-        ? await fs.readFile(session.clientLogPath, "utf8").catch(() => "")
-        : errorOutput;
+      const clientLog = await session.readClientLog?.();
       if (
-        credentials &&
-        clientLog
-          .split(/\r?\n/)
-          .some((line) => line.startsWith(`${user}@${host}: Permission denied (`))
+        clientLog !== undefined &&
+        /: Permission denied \([^)]*\)\.\s*$/.test(clientLog) &&
+        !/^Authenticated to /m.test(clientLog)
       ) {
         throw new SshMachineCredentialError(
           params.machine.name,
@@ -68,7 +75,7 @@ export async function runSshMachineCommand(params: {
       return {
         success: false,
         exitCode: null,
-        hostKeyFailed: clientLog.includes("Host key verification failed"),
+        hostKeyFailed: (clientLog ?? errorOutput).includes("Host key verification failed"),
       };
     }
     return {
@@ -83,6 +90,6 @@ export async function runSshMachineCommand(params: {
     }
     return { success: false, timedOut: true };
   } finally {
-    await disposeSshSandboxSession(session);
+    await session.dispose();
   }
 }

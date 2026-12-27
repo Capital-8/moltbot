@@ -9,18 +9,14 @@ import {
   type RemoteShellSandboxSession,
 } from "./remote-shell-transport.js";
 import { sanitizeEnvVars } from "./sanitize-env-vars.js";
-import { sshSignInConfigLines, writeSshAskpass, type SshSignIn } from "./ssh-askpass.js";
 import type { SandboxSshConfig } from "./types.js";
 
 export type SshSandboxSettings = Omit<SandboxSshConfig, "target" | "workspaceRoot"> & {
   target: string;
-  signIn?: SshSignIn;
 };
 
 export type SshSandboxSession = {
   command: string;
-  env?: NodeJS.ProcessEnv;
-  clientLogPath?: string;
   configPath: string;
   host: string;
   assertCurrent?: () => void;
@@ -64,9 +60,11 @@ export async function createSshSandboxSessionFromConfigText(params: {
   if (!host) {
     throw new Error("Failed to parse SSH config output.");
   }
-  return await createSshSandboxSession(params.command?.trim() || "ssh", host, () => ({
-    configText: params.configText,
-  }));
+  return await createSshSandboxSession(
+    params.command?.trim() || "ssh",
+    host,
+    () => params.configText,
+  );
 }
 
 export async function createSshSandboxSessionFromSettings(
@@ -98,12 +96,11 @@ export async function createSshSandboxSessionFromSettings(
       assertSshConfigLineValue(identityFile, "identityFile");
       assertSshConfigLineValue(certificateFile, "certificateFile");
       assertSshConfigLineValue(knownHostsFile, "knownHostsFile");
-      const env = settings.signIn && (await writeSshAskpass(configDir, settings.signIn));
       const lines = [
         "Host openclaw-sandbox",
         `  HostName ${parsed.host}`,
         `  Port ${parsed.port}`,
-        `  BatchMode ${env ? "no" : "yes"}`,
+        "  BatchMode yes",
         "  ConnectTimeout 5",
         "  ServerAliveInterval 15",
         "  ServerAliveCountMax 3",
@@ -127,14 +124,7 @@ export async function createSshSandboxSessionFromSettings(
       if (identityFile || certificateFile) {
         lines.push("  IdentitiesOnly yes");
       }
-      if (settings.signIn) {
-        lines.push(...sshSignInConfigLines(settings.signIn, identityFile !== undefined));
-      }
-      return {
-        configText: `${lines.join("\n")}\n`,
-        env,
-        clientLogPath: settings.signIn ? path.join(configDir, "client.log") : undefined,
-      };
+      return `${lines.join("\n")}\n`;
     },
   );
 }
@@ -150,12 +140,11 @@ function commandSession(session: SshSandboxSession): RemoteShellSandboxSession {
         session.command,
         "-F",
         session.configPath,
-        ...(session.clientLogPath ? ["-E", session.clientLogPath] : []),
         ...(tty ? ["-tt", "-o", "RequestTTY=force"] : ["-T", "-o", "RequestTTY=no"]),
         session.host,
         remoteCommand,
       ],
-      env: { ...sanitizeEnvVars(process.env).allowed, ...session.env },
+      env: sanitizeEnvVars(process.env).allowed,
     }),
     assertCurrent: session.assertCurrent,
     prepareCurrent: session.prepareCurrent,
@@ -189,31 +178,18 @@ function parseSshConfigHost(configText: string): string | null {
   return hostMatch?.[1]?.trim() || null;
 }
 
-type SshSessionConfig = {
-  configText: string;
-  env?: NodeJS.ProcessEnv;
-  clientLogPath?: string;
-};
-
 async function createSshSandboxSession(
   command: string,
   host: string,
-  buildConfig: (configDir: string) => SshSessionConfig | Promise<SshSessionConfig>,
+  buildConfigText: (configDir: string) => string | Promise<string>,
 ): Promise<SshSandboxSession> {
   const configDir = await fs.mkdtemp(
     path.join(path.resolve(resolvePreferredOpenClawTmpDir()), "openclaw-sandbox-ssh-"),
   );
   const configPath = path.join(configDir, "config");
   try {
-    const { configText, env, clientLogPath } = await buildConfig(configDir);
-    await writePrivateFile(configPath, configText);
-    return {
-      command,
-      configPath,
-      host,
-      ...(env ? { env } : {}),
-      ...(clientLogPath ? { clientLogPath } : {}),
-    };
+    await writePrivateFile(configPath, await buildConfigText(configDir));
+    return { command, configPath, host };
   } catch (error) {
     await fs.rm(configDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;

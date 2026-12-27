@@ -172,6 +172,29 @@ it.each(["config.patch", "config.set", "config.apply"])(
   },
 );
 
+it("saves unrelated settings while an SSH machine secret is invalid", async () => {
+  const password = { source: "file", provider: "vault", id: "/lab" } as const;
+  const gateway = {
+    nodes: { ssh: { Lab: { host: "lab.example", user: "operator", port: 22, password } } },
+  };
+  mockPreviousConfig({ gateway });
+  prepareSecretsRuntimeSnapshotMock.mockImplementationOnce(async ({ config }) => ({
+    config,
+    degradedOwners: [
+      {
+        ownerKind: "capability",
+        ownerId: "ssh-machine:Lab",
+        state: "unavailable",
+        paths: ["gateway.nodes.ssh.Lab.password"],
+        refKeys: ["file:vault:/lab"],
+        reason: "resolved secret value was invalid",
+      },
+    ],
+  }));
+  await runWrite("config.patch", { gateway: { ...gateway, controlUi: { basePath: "/ui" } } });
+  expect(writeConfigFileMock).toHaveBeenCalledOnce();
+});
+
 it.each(["config.patch", "config.set", "config.apply"])(
   "%s refuses to send a saved SSH password to a changed destination",
   async (method) => {

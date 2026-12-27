@@ -12,7 +12,7 @@ export type ExecMachine = {
   settings: NonNullable<GatewayNodesConfig["ssh"]>[string];
 };
 
-type SshMachineCredentials = Partial<Record<(typeof CREDENTIAL_KEYS)[number], string>>;
+export type SshMachineCredentials = Partial<Record<(typeof CREDENTIAL_KEYS)[number], string>>;
 
 export class SshMachineCredentialError extends Error {
   constructor(name: string, detail: string) {

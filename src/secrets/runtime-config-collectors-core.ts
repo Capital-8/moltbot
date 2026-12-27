@@ -38,6 +38,7 @@ import {
   type ResolverContext,
   type SecretDefaults,
 } from "./runtime-shared.js";
+import { runtimeSshMachineSecretOwnerId } from "./runtime-ssh-machine-secret-owner.js";
 import { isRecord } from "./shared.js";
 
 type ProviderLike = {
@@ -329,7 +330,7 @@ function collectGatewayAssignments(params: ConfigCollectorParams): void {
       collect(machine, key, `${appendConfigPathSegment("gateway.nodes.ssh", name)}.${key}`, {
         owner: {
           ownerKind: "capability",
-          ownerId: `ssh-machine:${name}`,
+          ownerId: runtimeSshMachineSecretOwnerId(name),
           requiredForGateway: false,
           disposition: "isolate",
           isolateAnyFailure: true,

@@ -2,6 +2,10 @@ import { asNullableRecord } from "@openclaw/normalization-core/record-coerce";
 import { REDACTED_SENTINEL } from "./redact-sentinel.js";
 import type { OpenClawConfig } from "./types.openclaw.js";
 
+function hasNewReferenceId(ref: Record<string, unknown>): boolean {
+  return typeof ref.id === "string" && ref.id !== REDACTED_SENTINEL;
+}
+
 export function findSshMachineWithMovedPassword(params: {
   submitted: unknown;
   saved: OpenClawConfig;
@@ -17,11 +21,11 @@ export function findSshMachineWithMovedPassword(params: {
     const moved = (["host", "user", "port"] as const).some(
       (key) => next[key] !== undefined && next[key] !== saved[key],
     );
+    const ref = asNullableRecord(next.password);
     const retained =
       next.password === undefined
         ? params.partial === true
-        : next.password === REDACTED_SENTINEL ||
-          asNullableRecord(next.password)?.id === REDACTED_SENTINEL;
+        : next.password === REDACTED_SENTINEL || (ref !== null && !hasNewReferenceId(ref));
     return moved && retained;
   })?.[0];
 }
