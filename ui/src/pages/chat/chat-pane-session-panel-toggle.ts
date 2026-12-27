@@ -2,6 +2,7 @@ import { onCleanup } from "solid-js";
 import type { ControlUiLinkReaderDescriptor } from "../../../../src/shared/control-ui-link-reader.js";
 import { resolveLinkReaderTarget } from "../../components/link-reader-target.ts";
 import {
+  readerScopes,
   BROWSER_PANEL_TOGGLE_EVENT,
   LINK_READER_PANEL_TOGGLE_EVENT,
   DESKTOP_PANEL_TOGGLE_EVENT,
@@ -310,7 +311,13 @@ export function createChatPaneSessionPanelToggles(options: SessionPanelToggleOpt
       }
     }),
   );
+  const read = () => {
+    const state = options.current()?.state;
+    return state && { agentId: resolveChatAgentId(state), sessionKey: state.sessionKey };
+  };
+  readerScopes.add(read);
   onCleanup(() => {
+    readerScopes.delete(read);
     stop.forEach((release) => release());
     options.pending.requests.clear();
   });

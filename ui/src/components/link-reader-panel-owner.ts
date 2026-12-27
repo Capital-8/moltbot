@@ -8,7 +8,7 @@ import { t } from "../i18n/index.ts";
 import { registerLinkReaderEnglish } from "../i18n/locales/en-link-reader.ts";
 import { createDockLayout } from "./dock-layout.ts";
 import { linkReaderErrorMessage } from "./link-reader-error.ts";
-import { overviews, readyReaders } from "./link-reader-github-fallback.ts";
+import { readyReaders } from "./link-reader-github-fallback.ts";
 import { LinkReaderImages } from "./link-reader-images.ts";
 import {
   createLinkReaderPanelLifecycle,
@@ -36,6 +36,7 @@ import {
   type LinkReaderTarget,
 } from "./link-reader-target.ts";
 import { PANEL_HOSTED_TABS_CHANGE_EVENT } from "./panel-hosted-tabs.ts";
+import { readerClick, readerIntents } from "./panel-toggle-contract.ts";
 
 registerLinkReaderEnglish();
 
@@ -98,7 +99,6 @@ export function createLinkReaderPanel(
 
   const read = () =>
     readerTabMetadata(props, props.available && host.isConnected ? state.tabs : []);
-  readyReaders.add(read);
   function dispose(): void {
     readyReaders.delete(read);
     lifecycle.dispose();
@@ -422,8 +422,8 @@ export function createLinkReaderPanel(
     ) {
       return;
     }
-    const accept = detail && overviews.get(detail);
-    const overview = accept?.(props.client, props.agentId);
+    const accept = detail && readerIntents.get(detail);
+    const overview = accept?.(props);
     if (accept && !overview) {
       return;
     }
@@ -478,6 +478,7 @@ export function createLinkReaderPanel(
     }
   };
   function closePanel(): void {
+    readerClick.pending?.abort();
     abortRequest();
     if (!props.embedded) {
       dockLayout.setOpen(false);
@@ -715,6 +716,7 @@ export function createLinkReaderPanel(
     target: currentTarget,
     hostedTabs: () => readerHostedTabs(state.tabs, host.ownerDocument),
     connect() {
+      readyReaders.add(read);
       dockLayout.connect();
       lifecycle.connect();
       publish();
@@ -724,7 +726,10 @@ export function createLinkReaderPanel(
       return lifecycle.updateComplete;
     },
     dispose,
-    selectHostedTab,
+    selectHostedTab(id: string) {
+      readerClick.pending?.abort();
+      selectHostedTab(id);
+    },
     createTab,
     closeTab,
     handleToggleRequest,

@@ -14,7 +14,22 @@ export const CUSTODIAN_PANEL_TOGGLE_EVENT = "openclaw:custodian-toggle";
 export const DEBUG_OVERLAY_REQUEST_EVENT = "openclaw:debug-overlay-request";
 export const KEYBOARD_SHORTCUTS_REQUEST_EVENT = "openclaw:keyboard-shortcuts-request";
 export const LINK_READER_PANEL_TOGGLE_EVENT = "openclaw:link-reader-panel-toggle";
+type ReaderScope = { agentId: string; sessionKey?: string };
+export const readerScopes = new Set<() => ReaderScope | undefined>();
+export const readerIntents = new WeakMap<
+  object,
+  (
+    props: Pick<
+      import("./link-reader-panel-lifecycle.ts").LinkReaderPanelProps,
+      "client" | "agentId" | "sessionKey"
+    >,
+  ) =>
+    | import("../../../src/shared/control-ui-link-reader.js").ControlUiLinkReaderDocument
+    | undefined
+>();
+export const readerClick: { pending?: AbortController } = {};
 export type LinkReaderPanelToggleDetail = {
+  sessionKey?: string;
   url?: string;
   newTab?: boolean;
   open?: boolean;

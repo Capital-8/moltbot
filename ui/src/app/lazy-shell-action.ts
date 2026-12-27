@@ -1,6 +1,7 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { COMMAND_PALETTE_OPEN_EVENT } from "../components/command-palette-contract.ts";
 import {
+  readerIntents,
   BROWSER_PANEL_TOGGLE_EVENT,
   LINK_READER_PANEL_TOGGLE_EVENT,
   CUSTODIAN_PANEL_TOGGLE_EVENT,
@@ -71,6 +72,10 @@ export function persistLazyShellAction(event: LazyShellEvent): boolean {
       return false;
     }
     const { eventType, detail } = event;
+    if (detail && readerIntents.has(detail)) {
+      clearLazyShellAction();
+      return false;
+    }
     storage.setItem(STORAGE_KEY, JSON.stringify({ eventType, detail }));
     return true;
   } catch {}

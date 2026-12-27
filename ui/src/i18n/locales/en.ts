@@ -1885,6 +1885,9 @@ const startupEnglish = {
   },
 
   linkReader: {
+    openExternal: "Open on {provider}",
+    githubOpenBlocked: "Preview unavailable. GitHub couldn’t open automatically.",
+    githubRetry: "Try again or check GitHub availability.",
     loadingPreview: "Loading preview…",
     title: "Link reader",
     urlPlaceholder: "Supported link URL",

@@ -1,6 +1,7 @@
 import type { JSX as SolidJSX } from "@solidjs/web";
 import { lazy, onSettled } from "solid-js";
 import type { RouteId } from "../app-routes.ts";
+import { readerScopes } from "../components/panel-toggle-contract.ts";
 import { t } from "../lib/reactive/i18n.ts";
 import { ShellLoadState, ShellRequestedComponent } from "./app-shell-component-boundary.tsx";
 import type { ShellComponentHost, ShellOwnedElements } from "./app-shell-components.ts";
@@ -36,6 +37,13 @@ type ShellDocksProps = {
 };
 
 export function ShellDocks(props: ShellDocksProps): SolidJSX.Element {
+  onSettled(() => {
+    const read = () => ({ agentId: props.selectedAgentId });
+    readerScopes.add(read);
+    return () => {
+      readerScopes.delete(read);
+    };
+  });
   const gateway = () => {
     void props.revision;
     return props.context.gateway.snapshot;

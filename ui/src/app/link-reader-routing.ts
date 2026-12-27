@@ -1,15 +1,19 @@
 import type { ControlUiLinkReaderDescriptor } from "../../../src/shared/control-ui-link-reader.js";
 import { resolveLinkReaderTarget, EMPTY_LINK_READERS } from "../components/link-reader-target.ts";
 import {
+  readerClick,
+  readerScopes,
   LINK_READER_PANEL_TOGGLE_EVENT,
   type LinkReaderPanelToggleDetail,
 } from "../components/panel-toggle-contract.ts";
+import { t } from "../i18n/index.ts";
 import { canCallGatewayMethod } from "../lib/gateway-methods.ts";
 import { shouldHandleNavigationClick } from "../lib/navigation-click.ts";
 import { reserveExternalWindowForDeferredNavigation } from "../lib/open-external-url.ts";
 import { listen } from "../lib/reactive/listener.ts";
 import { showToast } from "../lib/toast.ts";
 import type { ApplicationGatewaySnapshot } from "./gateway.ts";
+import { retryControlUiImport } from "./stale-chunk-reload.ts";
 
 const readerCatalogs = new WeakMap<
   NonNullable<ApplicationGatewaySnapshot["client"]>,
@@ -92,7 +96,6 @@ export function startLinkReaderRouting(
   snapshot: () => ApplicationGatewaySnapshot,
   options: { shouldOpenExternally?: (hostname: string) => boolean } = {},
 ) {
-  let pending: AbortController | undefined;
   const handleClick = (event: MouseEvent) => {
     if (!shouldHandleNavigationClick(event)) {
       return;
@@ -105,7 +108,7 @@ export function startLinkReaderRouting(
     if (!anchor) {
       return;
     }
-    pending?.abort();
+    readerClick.pending?.abort();
     if (
       gateway.phase !== "connected" ||
       options.shouldOpenExternally?.(anchor.hostname) ||
@@ -144,42 +147,55 @@ export function startLinkReaderRouting(
     }
     event.preventDefault();
     const click = new AbortController();
-    pending = click;
+    readerClick.pending = click;
     const tab = reserveExternalWindowForDeferredNavigation()?.document;
     const link = (tab ?? document).createElement("a");
-    link.href = link.textContent = target.href;
+    link.href = target.href;
+    link.textContent = t("linkReader.openExternal", { provider: "GitHub" });
     link.rel = "noreferrer";
     tab?.body.append(link);
-    const notice = document.createElement("span");
-    const timeout = window.setTimeout(() => click.abort(notice), 8000);
-    click.signal.addEventListener(
-      "abort",
-      () => {
-        window.clearTimeout(timeout);
-        if (pending === click) {
-          pending = undefined;
+    const timeout = window.setTimeout(() => click.abort(t("linkReader.githubRetry")), 8000);
+    const settle = () => {
+      window.clearTimeout(timeout);
+      readerClick.pending = undefined;
+      const reason: unknown = click.signal.reason;
+      if (typeof reason !== "string") {
+        tab?.defaultView?.close();
+        return;
+      }
+      if (tab?.defaultView && !tab.defaultView.closed) {
+        link.click();
+        if (reason) {
+          showToast({ severity: "info", message: reason });
         }
-        if (click.signal.reason !== notice) {
-          tab?.defaultView?.close();
-        } else if (tab?.defaultView && !tab.defaultView.closed) {
-          link.click();
-        } else {
-          link.target = "_blank";
-          link.dataset.linkReaderExternal = "";
-          notice.append(" ", link);
-          showToast({ severity: "info", message: notice, durationMs: null });
-        }
-      },
-      { once: true },
-    );
-    void import("../components/link-reader-github-fallback.ts")
-      .then(({ openGitHub }) => openGitHub(click, request, target, link, snapshot, path, notice))
-      .catch(() => click.abort(notice));
+        return;
+      }
+      link.target = "_blank";
+      link.dataset.linkReaderExternal = "";
+      const notice = document.createElement("span");
+      notice.append(t("linkReader.githubOpenBlocked"), " ", reason, " ", link);
+      showToast({ severity: "info", message: notice, durationMs: null });
+    };
+    listen(click.signal, "abort", settle, { once: true });
+    const scope = Array.from(readerScopes)
+      .map((read) => read())
+      .find(Boolean);
+    if (!scope) {
+      click.abort("");
+      return;
+    }
+    Object.assign(request.detail, scope);
+    void retryControlUiImport(
+      () => import("../components/link-reader-github-fallback.ts"),
+      click.signal,
+    )
+      .then(({ openGitHub }) => openGitHub(click, request, target, snapshot))
+      .catch(() => click.abort(""));
   };
   const stop = listen(document, "click", handleClick);
   return {
-    dispose() {
-      pending?.abort();
+    dispose: () => {
+      readerClick.pending?.abort();
       stop();
     },
   };
