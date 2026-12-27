@@ -1,4 +1,3 @@
-import type { GatewayNodesConfig } from "../config/types.gateway.js";
 import { formatHostForUrl } from "../infra/net/hostname.js";
 import { resolveSshClient } from "../infra/ssh-client.js";
 import {
@@ -7,12 +6,7 @@ import {
   disposeSshSandboxSession,
   runSshSandboxCommand,
 } from "./sandbox/ssh.js";
-import { resolveSshMachineCredentials } from "./ssh-machine-credentials.js";
-
-export type ExecMachine = {
-  name: string;
-  settings: NonNullable<GatewayNodesConfig["ssh"]>[string];
-};
+import { resolveSshMachineCredentials, type ExecMachine } from "./ssh-machine-credentials.js";
 
 export async function runSshMachineCommand(params: {
   machine: ExecMachine;

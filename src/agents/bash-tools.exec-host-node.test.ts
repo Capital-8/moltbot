@@ -8,7 +8,7 @@ import type { ExecAllowlistEntry } from "../infra/exec-approvals.types.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import type { ExecuteNodeHostCommandParams } from "./bash-tools.exec-host-node.types.js";
 import { captureProcessUnhandledRejections } from "./bash-tools.exec-runtime.test-support.js";
-import type { ExecMachine } from "./bash-tools.exec-ssh.js";
+import type { ExecMachine } from "./ssh-machine-credentials.js";
 
 const pathWarning =
   "Warning: tools.exec.pathPrepend is ignored for host=node. Configure PATH on the node host/service instead.";

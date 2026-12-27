@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeTempDir } from "../../test/helpers/temp-dir.js";
 import * as sshClient from "../infra/ssh-client.js";
 import * as tmpDir from "../infra/tmp-openclaw-dir.js";
-import { runSshMachineCommand, type ExecMachine } from "./bash-tools.exec-ssh.js";
+import { runSshMachineCommand } from "./bash-tools.exec-ssh.js";
+import type { ExecMachine } from "./ssh-machine-credentials.js";
 
 const tempDirs: string[] = [];
 const password = `pw-${randomBytes(12).toString("hex")} "$x\\`;

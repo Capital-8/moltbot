@@ -3,8 +3,7 @@ import { resolveSshNodeCommands } from "../gateway/node-command-policy.js";
 import type { ExecAsk, ExecSecurity } from "../infra/exec-approvals.js";
 import type { ExecuteNodeHostCommandParams } from "./bash-tools.exec-host-node.types.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
-import type { ExecMachine } from "./bash-tools.exec-ssh.js";
-import { resolveSshMachineCredentials } from "./ssh-machine-credentials.js";
+import { resolveSshMachineCredentials, type ExecMachine } from "./ssh-machine-credentials.js";
 import { resolveAgentSshNodes } from "./tools/ssh-nodes.js";
 
 export type NodeGatewayDispatchAuthority =

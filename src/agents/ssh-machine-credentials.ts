@@ -1,10 +1,16 @@
+import type { GatewayNodesConfig } from "../config/types.gateway.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { registerSecretValueForRedaction } from "../logging/secret-redaction-registry.js";
 import { appendConfigPathSegment } from "../shared/dot-path.js";
-import type { ExecMachine } from "./bash-tools.exec-ssh.js";
 
 const MAX_ASKPASS_BYTES = 1023;
+const OPENSSH_KEY_MAGIC = "openssh-key-v1\0";
 const CREDENTIAL_KEYS = ["identityData", "identityPassphrase", "password"] as const;
+
+export type ExecMachine = {
+  name: string;
+  settings: NonNullable<GatewayNodesConfig["ssh"]>[string];
+};
 
 type SshMachineCredentials = Partial<Record<(typeof CREDENTIAL_KEYS)[number], string>>;
 
@@ -17,17 +23,16 @@ export class SshMachineCredentialError extends Error {
 
 function isEncryptedPrivateKey(identityData: string): boolean {
   const pem = identityData.replace(/\\[rn]/g, "\n");
-  if (/BEGIN ENCRYPTED PRIVATE KEY|^Proc-Type:.*ENCRYPTED/m.test(pem)) {
+  if (/^(?:-----BEGIN |Proc-Type:).*ENCRYPTED/m.test(pem)) {
     return true;
   }
-  const body = /BEGIN OPENSSH PRIVATE KEY-----([^-]+)-----END/.exec(pem)?.[1];
-  const key = Buffer.from(body ?? "", "base64");
-  const cipherOffset = "openssh-key-v1\0".length + 4;
-  return (
-    key.length > cipherOffset &&
-    key.toString("latin1", cipherOffset, cipherOffset + key.readUInt32BE(cipherOffset - 4)) !==
-      "none"
-  );
+  const key = Buffer.from(pem.replace(/-----[^-]+-----/g, ""), "base64");
+  const cipherOffset = OPENSSH_KEY_MAGIC.length + 4;
+  if (key.length < cipherOffset || !key.toString("latin1").startsWith(OPENSSH_KEY_MAGIC)) {
+    return false;
+  }
+  const cipherEnd = cipherOffset + key.readUInt32BE(OPENSSH_KEY_MAGIC.length);
+  return key.toString("latin1", cipherOffset, cipherEnd) !== "none";
 }
 
 export function resolveSshMachineCredentials(
