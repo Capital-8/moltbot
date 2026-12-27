@@ -46,12 +46,12 @@ struct SidebarDrawerGesturePolicyTests {
         #expect(policy.intent(start: CGPoint(x: 20, y: 30), translation: rightward) == nil)
     }
 
-    @Test func `drawer space measures from the leading screen edge and the safe area top`() {
+    @Test func `drawer space measures from the edge the card leaves and the safe area top`() {
         let point = CGPoint(x: 10, y: 120)
         #expect(SidebarDrawerPanRecognizer.drawerPoint(
-            point, windowWidth: 390, safeAreaTop: 59, isRightToLeft: false) == CGPoint(x: 10, y: 61))
+            point, windowWidth: 390, safeAreaTop: 59, isMirrored: false) == CGPoint(x: 10, y: 61))
         #expect(SidebarDrawerPanRecognizer.drawerPoint(
-            CGPoint(x: 386, y: 120), windowWidth: 390, safeAreaTop: 59, isRightToLeft: true) == CGPoint(x: 4, y: 61))
+            CGPoint(x: 386, y: 120), windowWidth: 390, safeAreaTop: 59, isMirrored: true) == CGPoint(x: 4, y: 61))
     }
 
     @Test func `an edge pan must move mostly toward the trailing edge`() {
