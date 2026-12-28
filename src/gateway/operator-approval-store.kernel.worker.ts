@@ -257,6 +257,7 @@ type PendingApprovalInput = {
   sourceSessionKey?: string;
   audienceSessionKey?: string;
   reviewerDeviceId?: string;
+  requesterProfileId?: string;
   execApprovalSelection?: OperatorApprovalExecSelection;
   limit?: number;
   nowMs?: number;
@@ -337,6 +338,7 @@ export function readPendingOperatorApprovalsInDatabase(
       record,
       params.reviewerDeviceId,
       params.execApprovalSelection,
+      params.requesterProfileId,
     );
     if (matchesAudience && matchesReviewer) {
       records.push(record);

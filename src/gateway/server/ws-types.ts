@@ -75,6 +75,8 @@ export type GatewayWsClient = PluginNodeCapabilityClient & {
   browserOrigin?: GatewayWsBrowserOrigin & { directOperatorIp?: string };
   internal?: {
     authenticatedOperator?: true;
+    /** A notification target whose device and person were just checked. It isn't a connection. */
+    verifiedPushRecipient?: true;
     publicationTransport?: import("../publication-reader.js").PublicationTransportAdmission;
     operatorDeviceTokenIdentity?: Readonly<PairedDeviceTokenIdentity> | null;
     operatorDeviceScopeCeiling?: readonly string[];

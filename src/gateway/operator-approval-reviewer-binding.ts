@@ -23,9 +23,14 @@ export type OperatorApprovalExecSelection = Readonly<{
 }>;
 
 export function matchesOperatorApprovalSelection(
-  record: { id: string; reviewerDeviceIds?: readonly string[] | null },
+  record: {
+    id: string;
+    reviewerDeviceIds?: readonly string[] | null;
+    requester: { profileId?: string | null };
+  },
   reviewerDeviceId: string | undefined,
   selection: OperatorApprovalExecSelection | undefined,
+  requesterProfileId: string | undefined,
 ): boolean {
   if (selection) {
     if (selection.exclude.includes(record.id)) {
@@ -40,6 +45,7 @@ export function matchesOperatorApprovalSelection(
   }
   return (
     reviewerDeviceId === undefined ||
+    (requesterProfileId !== undefined && record.requester.profileId === requesterProfileId) ||
     matchesOperatorApprovalReviewerBinding(record, reviewerDeviceId)
   );
 }

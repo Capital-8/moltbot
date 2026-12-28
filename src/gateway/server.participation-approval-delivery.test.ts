@@ -365,6 +365,7 @@ it("selects entitled exec records before unrelated reviewers can exhaust replay"
                 row,
                 input?.reviewerDeviceId,
                 input?.execApprovalSelection,
+                undefined,
               ),
             )
             .slice(0, input?.limit),

@@ -37,6 +37,7 @@ type PendingApprovalSelection = {
   sourceSessionKey?: string;
   audienceSessionKey?: string;
   reviewerDeviceId?: string;
+  requesterProfileId?: string;
   execApprovalSelection?: OperatorApprovalExecSelection;
   limit?: number;
   nowMs: number;
@@ -159,7 +160,12 @@ class PendingApprovalIndex {
             record.expiresAtMs > nowMs &&
             (!kind || record.kind === kind) &&
             (!sourceSessionKey || record.source.sessionKey === sourceSessionKey) &&
-            matchesOperatorApprovalSelection(record, reviewerDeviceId, params.execApprovalSelection)
+            matchesOperatorApprovalSelection(
+              record,
+              reviewerDeviceId,
+              params.execApprovalSelection,
+              params.requesterProfileId,
+            )
           ) {
             records.push(record);
             if (records.length === limit) {

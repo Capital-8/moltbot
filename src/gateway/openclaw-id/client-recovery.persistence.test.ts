@@ -3899,10 +3899,12 @@ async function checkMemberAndNodeGrants(
       const captureConnections = vi.fn(() => ["member-run", "node-run"]);
       const cancelRuns = vi.fn(async () => 2);
       const removeNodePairings = vi.fn(async () => {});
+      const stopPredecessorWork = vi.fn(async () => ({ status: "stopped" as const }));
       service.bindEffects(async () => ({
         captureConnections,
         cancelRuns,
         removeNodePairings,
+        stopPredecessorWork,
         closeConnections: vi.fn(),
         revokeDeviceTokens: async (tokens) => [...tokens],
       }));
@@ -3913,6 +3915,12 @@ async function checkMemberAndNodeGrants(
       expect(await readStoredClaw()).toBeUndefined();
       expect(captureConnections).toHaveBeenCalledWith([peer(19), peer(20), peer(21)]);
       expect(cancelRuns).toHaveBeenCalledWith(["member-run", "node-run"]);
+      // Finds work of devices that were removed before the unlink, too.
+      expect(stopPredecessorWork).toHaveBeenCalledExactlyOnceWith({
+        v: 2,
+        clawId: f.identity.clawId,
+        generation: f.identity.generation,
+      });
       expect(removeNodePairings).toHaveBeenCalledWith([peer(21)]);
       expect(await live.setupKey(f.connection)).not.toBeNull();
       return;

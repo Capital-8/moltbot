@@ -13,6 +13,8 @@ import {
   guardBrowserChannel,
   type OpenClawIdTunnelPrincipal,
 } from "../openclaw-id/tunnel-principal.js";
+import { canAccessOperatorApproval } from "../operator-approval-authorization.js";
+import { matchesOperatorApprovalSelection } from "../operator-approval-reviewer-binding.js";
 import { createOperatorApprovalSessionEventRuntime } from "../operator-approval-session-events.js";
 import {
   createPendingRecord,
@@ -213,6 +215,35 @@ describe("approval profile ownership", () => {
       expect(visible({ listed: false })).toBe(false);
       expect(visible({ v1: true })).toBe(false);
     }
+    // Opening, deciding, session events and pushes ask this check, with the approval bound to a device.
+    const accessible = (options: Parameters<typeof device>[0], push = false) => {
+      const reviewer = device(options);
+      if (push) {
+        reviewer.internal = {
+          openclawIdPrincipal: reviewer.internal!.openclawIdPrincipal,
+          verifiedPushRecipient: true,
+        };
+      }
+      return canAccessOperatorApproval({
+        client: reviewer,
+        binding: { reviewerDeviceIds: ["old-laptop"], requestedByProfileId: "person" },
+      });
+    };
+    for (const push of [false, true]) {
+      expect(accessible({}, push)).toBe(true);
+      expect(accessible({ profileId: "someone-else" }, push)).toBe(false);
+      expect(accessible({ scopes: ["operator.read"] }, push)).toBe(false);
+      expect(accessible({ listed: false }, push)).toBe(false);
+      expect(accessible({ v1: true }, push)).toBe(false);
+    }
+    const stored = {
+      id: "stored",
+      reviewerDeviceIds: ["old-laptop"],
+      requester: { profileId: "person" },
+    };
+    expect(matchesOperatorApprovalSelection(stored, "phone", undefined, "person")).toBe(true);
+    expect(matchesOperatorApprovalSelection(stored, "phone", undefined, "other")).toBe(false);
+    expect(matchesOperatorApprovalSelection(stored, "phone", undefined, undefined)).toBe(false);
   });
 
   it("binds the actual authority rather than payload, UI-routing, or synthetic client claims", () => {

@@ -107,7 +107,10 @@ export async function loadVisibleApproval(params: {
       canAccessOperatorApproval({
         client: params.client,
         allowApprovalRuntime: params.allowApprovalRuntime,
-        binding: { reviewerDeviceIds: reviewerDeviceIds() },
+        binding: {
+          reviewerDeviceIds: reviewerDeviceIds(),
+          requestedByProfileId: source().requestedByProfileId,
+        },
       }));
   if (
     liveRecord &&

@@ -5,12 +5,14 @@ import type {
   SessionWriteStartFacts,
 } from "../../infra/exec-request-context.js";
 import type { ChatRef } from "../../sessions/chat-ref.js";
-import type { RootLineage } from "../openclaw-id/schedule-lineage.js";
+import type { ScheduleLineage } from "../openclaw-id/schedule-lineage.js";
 import { prepareChatAbortSessionSnapshot } from "../server-methods/chat-aborted-partial.js";
 import type { GatewayRequestContext } from "../server-methods/types.js";
 import { matchesWorkerPlacementTarget } from "./placement-target.js";
 
-export type AccessLossSelector = OperatorStartedWorkSelector | { openclawIdLineage: RootLineage };
+export type AccessLossSelector =
+  | OperatorStartedWorkSelector
+  | { openclawIdLineage: ScheduleLineage };
 
 export type RunningWorkerProcess = { workerId: string; processId: string };
 
@@ -97,7 +99,7 @@ export async function stopWorkerProcessesStartedBy(
           }
           if (!("processes" in retained) || retained.truncated || processIds.length) {
             throw new Error(
-              "Legacy worker processes lack OpenClaw ID lineage; stop them before upgrading.",
+              "Worker processes lack OpenClaw ID lineage; stop them on that computer.",
             );
           }
           continue;

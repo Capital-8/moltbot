@@ -302,7 +302,10 @@ export function createApprovalWebPushDelivery(params: {
                   durableRecord &&
                   canAccessOperatorApproval({
                     client,
-                    binding: { reviewerDeviceIds: durableRecord.reviewerDeviceIds },
+                    binding: {
+                      reviewerDeviceIds: durableRecord.reviewerDeviceIds,
+                      requestedByProfileId: durableRecord.requester.profileId,
+                    },
                   }) &&
                   canAccessApprovalSession({
                     cfg,

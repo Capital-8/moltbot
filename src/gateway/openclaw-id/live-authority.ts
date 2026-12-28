@@ -506,7 +506,7 @@ export async function createLiveAuthority(
       nodePeerKeys: projected.nodePeerKeys.toSorted(),
     };
     const peers = [...rows.ownerPeerKeys, ...rows.memberPeerKeys, ...rows.nodePeerKeys];
-    if (!peers.length || peers.includes(serverKey) || new Set(peers).size !== peers.length) {
+    if (peers.includes(serverKey) || new Set(peers).size !== peers.length) {
       return null;
     }
     const { clawId, generation } = binding;

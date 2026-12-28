@@ -31,6 +31,7 @@ import {
   canAccessOperatorApproval,
   canReviewOperatorApproval,
 } from "./operator-approval-authorization.js";
+import { listedDevicePersonProfileId } from "./operator-approval-requester.js";
 import {
   matchesOperatorApprovalReviewerBinding,
   type OperatorApprovalExecSelection,
@@ -63,6 +64,7 @@ type ApprovalReplaySnapshot = Omit<PreparedSessionApprovalReplay, "release"> & {
 type ApprovalReplayScope = {
   sessionKey: string;
   reviewerDeviceId: string | undefined;
+  requesterProfileId: string | undefined;
   execApprovalSelection?: OperatorApprovalExecSelection;
   references: number;
   revision: number;
@@ -141,7 +143,14 @@ export function createOperatorApprovalSessionEventRuntime(params: {
                 client,
                 projection: params.getSessionRowProjection?.(),
               }),
-            }) && canAccessOperatorApproval({ client, binding: record })),
+            }) &&
+            canAccessOperatorApproval({
+              client,
+              binding: {
+                reviewerDeviceIds: record.reviewerDeviceIds,
+                requestedByProfileId: record.requester.profileId,
+              },
+            })),
       );
   };
 
@@ -202,6 +211,8 @@ export function createOperatorApprovalSessionEventRuntime(params: {
         (scope.execApprovalSelection?.include.includes(event.record.id) ||
           scope.execApprovalSelection?.exclude.includes(event.record.id) ||
           scope.reviewerDeviceId === undefined ||
+          (scope.requesterProfileId !== undefined &&
+            scope.requesterProfileId === event.record.requester.profileId) ||
           matchesOperatorApprovalReviewerBinding(event.record, scope.reviewerDeviceId))
       ) {
         scope.revision += 1;
@@ -316,6 +327,7 @@ export function createOperatorApprovalSessionEventRuntime(params: {
     const input = {
       audienceSessionKey: sessionKey,
       reviewerDeviceId,
+      requesterProfileId: scope.requesterProfileId,
       execApprovalSelection: scope.execApprovalSelection,
       limit: MAX_SESSION_APPROVAL_REPLAY + 1,
       nowMs: snapshotAtMs,
@@ -380,6 +392,7 @@ export function createOperatorApprovalSessionEventRuntime(params: {
       const admin = client?.connect.scopes?.includes(ADMIN_SCOPE) === true;
       const deviceId = client?.connect.device?.id;
       const reviewerDeviceId = admin ? undefined : deviceId?.trim();
+      const requesterProfileId = admin ? undefined : listedDevicePersonProfileId(client);
       const ordinaryReviewer = canReviewOperatorApproval(client);
       const include: string[] = [];
       const exclude: string[] = [];
@@ -414,12 +427,18 @@ export function createOperatorApprovalSessionEventRuntime(params: {
         }
       };
       assertCurrent();
-      const key = JSON.stringify([sessionKey, reviewerDeviceId, execApprovalSelection]);
+      const key = JSON.stringify([
+        sessionKey,
+        reviewerDeviceId,
+        execApprovalSelection,
+        requesterProfileId,
+      ]);
       let scope = replayScopes.get(key);
       if (!scope) {
         scope = {
           sessionKey,
           reviewerDeviceId,
+          requesterProfileId,
           execApprovalSelection,
           references: 0,
           revision: 0,

@@ -376,7 +376,11 @@ export function pushDeviceClient(
   const version = `${platform}-push`;
   return {
     preparedSessionProfile: target.profile,
-    ...(target.principal ? { internal: { openclawIdPrincipal: target.principal } } : {}),
+    ...(target.principal
+      ? {
+          internal: { openclawIdPrincipal: target.principal, verifiedPushRecipient: true as const },
+        }
+      : {}),
     connect: {
       minProtocol: 1,
       maxProtocol: 1,
