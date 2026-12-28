@@ -19,7 +19,7 @@ import { MemberDevices } from "./member-devices.tsx";
 import { buildNodeJoinCommands } from "./node-commands.ts";
 import { NodeSection } from "./node-section.tsx";
 import { peopleError, type PeopleError } from "./people-error.ts";
-import { formatDay, memberDeviceRemovalKeys, roleName } from "./people-format.ts";
+import { formatDay, memberDeviceRemovalKeys, roleName, memberName } from "./people-format.ts";
 import type { PeopleMotion } from "./people-motion.ts";
 import { OperationError } from "./people-operation-error.tsx";
 import { administratorWarning, grantableRoles } from "./people-roles.ts";
@@ -193,6 +193,9 @@ export function MembershipPanel(props: {
   );
   const [error, setError] = createSignal<PeopleError>();
   const [notice, setNotice] = createSignal("");
+  const [removedDevice, setRemovedDevice] = createSignal<
+    { accountId?: string; text: string } | undefined
+  >();
   const [clearing, setClearing] = createSignal("");
   let active = false;
   let disposed = false;
@@ -248,6 +251,7 @@ export function MembershipPanel(props: {
     active = true;
     setBusy(true);
     setNotice("");
+    setRemovedDevice(undefined);
     setError(undefined);
     const current = props.host.connection;
     const valid = () =>
@@ -279,6 +283,34 @@ export function MembershipPanel(props: {
       (gateway, inventory) => changeMembership(gateway, inventory, change),
       change.action === "approve",
     );
+  const removeDevice = (device: MemberDevice, member?: Member) =>
+    void apply({ action: "removeDevice", peerKey: device.peerKey }).then((ok) => {
+      if (!disposed && ok) {
+        setRemovedDevice({
+          accountId: member?.accountId,
+          text:
+            member && owner()
+              ? roleText("deviceRemovedMember", { device: device.label, name: memberName(member) })
+              : roleText("deviceRemovedOwn", { device: device.label }),
+        });
+      }
+    });
+  const removedNote = (accountId?: string) => (
+    <Show when={removedDevice()?.accountId === accountId && removedDevice()}>
+      {(removed) => (
+        <p role="status" class="ocid-access__hint">
+          {removed().text}{" "}
+          <a
+            href="https://docs.openclaw.ai/cli/id#after-you-remove-a-device"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {roleText("deviceRemovedCheck")}
+          </a>
+        </p>
+      )}
+    </Show>
+  );
   const kit = () => {
     stopKit?.();
     const snapshot = props.inventory;
@@ -332,9 +364,11 @@ export function MembershipPanel(props: {
               motion={props.motion}
               disabled={disabled()}
               nowMs={now()}
-              onRemove={(device) => void apply({ action: "removeDevice", peerKey: device.peerKey })}
+              workContinues
+              onRemove={(device) => removeDevice(device)}
             />
           </Show>
+          {removedNote()}
         </section>
       </Show>
       <Show when={owner() && !props.params?.member}>
@@ -571,12 +605,9 @@ export function MembershipPanel(props: {
                         accountId: row.accountId,
                       })
                     }
-                    onRemoveDevice={(_, device) =>
-                      void apply({
-                        action: "removeDevice",
-                        peerKey: device.peerKey,
-                      })
-                    }
+                    onRemoveDevice={(row, device) => removeDevice(device, row)}
+                    workContinues
+                    removedDeviceNote={removedNote(member().accountId)}
                   />
                 </Show>
               )}

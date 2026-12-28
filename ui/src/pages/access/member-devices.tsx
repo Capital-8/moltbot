@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, latest, Show } from "solid-js";
+import { createMemo, createSignal, For, latest, Show, type Element } from "solid-js";
 import { registerOpenClawIdDialogsEnglish } from "../../i18n/locales/en-openclaw-id-dialogs.ts";
 import { getLocale, registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import { roleText } from "./access-text.ts";
@@ -22,6 +22,9 @@ type MemberDevicesProps = {
   disabled: boolean;
   readOnly?: boolean;
   selectedDevice?: string;
+  /** On v2, work a device started belongs to the person and outlives the device. */
+  workContinues?: boolean;
+  removedNote?: Element;
   nowMs: number;
   onRemove: (device: MemberDevice) => void;
 };
@@ -94,8 +97,9 @@ function DeviceRow(props: MemberDevicesProps & { device: MemberDevice }) {
               {(device) => <p>{t("openclawId.revokeNode", { device: device.label })}</p>}
             </For>
             <p class="ocid-access__hint">
-              Removed devices disconnect now, and their running tasks stop. Completed work and
-              conversations stay here.
+              {props.workContinues
+                ? roleText("deviceRemovalEffect")
+                : "Removed devices disconnect now, and their running tasks stop. Completed work and conversations stay here."}
             </p>
           </div>
           <div class="ocid-access__actions">
@@ -153,6 +157,7 @@ export function MemberDevices(props: MemberDevicesProps) {
           </For>
         </ul>
       </Show>
+      {props.removedNote}
     </>
   );
 }

@@ -18,6 +18,11 @@ const enAccess = {
     memberDevicesLabel: "{name}'s devices",
     currentDevice: "This device",
     enrolled: "Added {date}",
+    deviceRemovalEffect:
+      "Removed devices disconnect now. Work already started continues. Conversations stay here.",
+    deviceRemovedOwn: "{device} was removed. Its work continues under your account.",
+    deviceRemovedMember: "{device} was removed. Its work continues under {name}’s account.",
+    deviceRemovedCheck: "Check what’s running",
     allAccess: "All remote access",
     requestGone: "This join request is no longer available.",
     invitations: "Invitations",

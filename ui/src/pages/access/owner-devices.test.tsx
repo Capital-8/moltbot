@@ -116,6 +116,8 @@ it("protects the owner chain and confirms descendant tools before submitting the
   flush();
   expect(list.textContent).toContain("2 devices will be removed");
   expect(list.textContent).toContain("Office Mac stops running tools");
+  expect(list.textContent).toContain("Work already started continues.");
+  expect(list.textContent).not.toContain("running tasks stop");
   expect(mutate).not.toHaveBeenCalled();
   Object.assign(inventory, {
     revision: 6,
@@ -130,6 +132,11 @@ it("protects the owner chain and confirms descendant tools before submitting the
     action: "removeDevice",
     peerKey: "old",
   });
+  await waitForSolid(() =>
+    expect(container.textContent).toContain(
+      "Old browser was removed. Its work continues under your account. Check what’s running",
+    ),
+  );
 });
 
 it("does not display owner devices in member self-service", async () => {

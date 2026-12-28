@@ -102,8 +102,7 @@ If a browser loses its saved keys, open the claw's address in it, choose
 **Use your recovery kit**, and sign in:
 
 - The browser keeps its name and its place under **Your devices**.
-- Its old keys, any replies in progress and the subagents they started stop. Its other
-  background work, schedules and saved publishing continue.
+- Its old keys stop working. Work it started continues, including replies in progress.
 - If you cleared its website data, it's added as a new device instead. Remove the old one.
   At your device limit, remove it first.
 
@@ -113,6 +112,21 @@ works:
 - **Members:** get a new kit or turn yours off, then remove the device, or ask the owner to do
   both.
 - **Owners:** [reset all remote access](#reset-all-remote-access).
+
+## After you remove a device
+
+On a v2 claw, a removed device can no longer connect, send, approve or stop anything. Work it
+already started continues under the person's account until it ends, someone stops it, or that
+person is removed. The same applies when a device expires or a kit replaces its keys.
+
+If you don't trust what the device started, check these from another device:
+
+- **Replies:** open recent chats and stop any that are still working.
+- **Commands:** in each chat, open [**Processes**](/gateway/background-process#control-ui) and
+  choose **Stop**.
+- **Schedules:** open **Automations** and turn off what you don't recognize.
+
+Work isn't labelled with the device that started it, so check all recent work.
 
 ## Reset all remote access
 

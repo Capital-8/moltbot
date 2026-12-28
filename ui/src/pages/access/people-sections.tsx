@@ -196,6 +196,8 @@ export function MemberRow(props: {
   member: Member;
   ownerDevices: OwnerDevice[];
   onRemoveDevice: (member: Member, device: MemberDevice) => void;
+  workContinues?: boolean;
+  removedDeviceNote?: Element;
   disabled: boolean;
   nowMs: number;
   sessionTitle: (sessionKey: string) => string | undefined;
@@ -296,6 +298,8 @@ export function MemberRow(props: {
         readOnly={props.readOnly}
         nowMs={props.nowMs}
         onRemove={(device) => props.onRemoveDevice(props.member, device)}
+        workContinues={props.workContinues}
+        removedNote={props.removedDeviceNote}
         selectedDevice={props.selectedDevice}
       />
       <div class="ocid-access__row-error">
