@@ -447,6 +447,12 @@ export function createOpenClawIdService(params: {
           const removedNodes = (previous.nodes ?? [])
             .filter((n) => !trust.nodes?.some((other) => other.grantId === n.grantId))
             .map((n) => n.peerKey);
+          if (!sameGeneration(previous.binding, trust.binding)) {
+            const { clawId, generation } = previous.binding;
+            void stopGenerationWork({ v: 2, clawId, generation }).catch(() =>
+              params.log.warn("openclaw-id: stopping work after a reset was not confirmed"),
+            );
+          }
           const removed = [...gone, ...removedNodes];
           if (removed.length) {
             const effects = browserEffects;
@@ -477,10 +483,6 @@ export function createOpenClawIdService(params: {
               }
               if (endedRuns.length) {
                 await sink?.cancelRuns?.(endedRuns);
-              }
-              if (!sameGeneration(previous.binding, trust.binding)) {
-                const { clawId, generation } = previous.binding;
-                await stopGenerationWork({ v: 2, clawId, generation });
               }
             })().catch(() => params.log.warn("openclaw-id: access removal cleanup unconfirmed"));
           }

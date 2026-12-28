@@ -218,3 +218,46 @@ it("stops nobody else's commands when the profile is merged into another one dur
   expect(other).not.toHaveBeenCalled();
   expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("merged into another one"));
 });
+
+it("stops a retired claw's running work without a connection, and leaves other work alone", async () => {
+  const running = (id: string, generation?: string) => {
+    const session = createProcessSessionFixture({ id, backgrounded: true });
+    const owner = createExecRequestOwner({
+      initiatingPersonalOperator: createTestOperatorAuthority({
+        profileId: "person",
+        scopes: [],
+        ...(generation
+          ? {
+              openclawIdPrincipal: {
+                kind: "owner" as const,
+                peerKey: `iroh:${"ab".repeat(32)}`,
+                authority: { v: 2 as const, clawId: "claw", generation, grantId: "grant" },
+              },
+            }
+          : {}),
+      }),
+    });
+    Object.assign(session, { accessLossOwners: [owner] });
+    addSession(session);
+    return { session, signal: owner.signal };
+  };
+  const retired = running("from-a-removed-device", "g1");
+  const current = running("after-the-reset", "g2");
+  const local = running("on-this-computer");
+  // SAFETY: a stop with no active reply reads only these members of the Gateway context.
+  const context = {
+    resolveGatewayContext: () => undefined,
+    logGateway: { warn: vi.fn(), info: vi.fn() },
+  } as unknown as GatewayRequestContext;
+  const effects = createOpenClawIdRemovalEffects({
+    clients: () => [],
+    context: () => context,
+    log: { warn: vi.fn() },
+  });
+  const stopping = effects.stopPredecessorWork!({ v: 2, clawId: "claw", generation: "g1" });
+  await vi.waitFor(() => expect(retired.signal.aborted).toBe(true));
+  markExited(retired.session, null, "SIGTERM", "killed");
+  expect((await stopping).status).toBe("stopped");
+  expect(current.signal.aborted).toBe(false);
+  expect(local.signal.aborted).toBe(false);
+});

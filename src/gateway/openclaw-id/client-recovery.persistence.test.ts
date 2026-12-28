@@ -58,6 +58,7 @@ import * as stateWriter from "../../state/openclaw-state-worker-store.js";
 import { prepareUserProfileRoleAuthority } from "../../state/user-channel-identity-operations.js";
 import { ensureCanonicalGatewayOwnerProfile } from "../../state/user-profile-writes.js";
 import { createTestGatewayScheduler } from "../../test-utils/gateway-scheduler-clock.js";
+import type { OpenClawTestState } from "../../test-utils/openclaw-test-state.js";
 import { captureGatewayAuthPolicy } from "../auth-policy.js";
 import { restoreCronOperatorSource } from "../cron-operator-source.js";
 import { GitHubPublicationRecoveryPendingError } from "../github-publication-failure.js";
@@ -88,6 +89,7 @@ import { createDeviceEnrollment } from "./device-enrollment.js";
 import { gatewayKeyPath } from "./gateway-key.js";
 import type { GrantPublisher } from "./grant-publisher.js";
 import type { BindingApproval, LocalBindingOwner } from "./joint-binding.js";
+import { expireLivePeers } from "./live-activity.js";
 import { ownerScopeDigest } from "./live-authority-inventory.js";
 import * as authorityKey from "./live-authority-key.js";
 import type { LiveAuthorityInputs } from "./live-authority.js";
@@ -2766,6 +2768,14 @@ it("requires live owner approval for the signed peer and reports success only af
 it("resumes the approved live reset on fresh leases before and after Discovery applies it", async ({
   state,
 }) => {
+  await checkLiveReset(state, false);
+});
+
+it("stops the old claw's work on a reset after its last device expired", async ({ state }) => {
+  await checkLiveReset(state, true);
+});
+
+async function checkLiveReset(state: OpenClawTestState, noDevices: boolean) {
   state.applyEnv();
   const f = liveFixture(state.stateDir);
   const cron = resetCron(state.stateDir, createTestGatewayScheduler());
@@ -2856,7 +2866,9 @@ it("resumes the approved live reset on fresh leases before and after Discovery a
   };
   try {
     await cron.start();
-    const { api, initial, plan } = await enrollFirstOwner(f, service);
+    const enrolled = await enrollFirstOwner(f, service);
+    const { initial, plan } = enrolled;
+    let api = enrolled.api;
     const { signer: another } = await createBrowserDevice(nativeMlDsa87);
     const request = (await api.prepareDevice(f.connection, another.keys, {
       method: "kit",
@@ -2886,12 +2898,25 @@ it("resumes the approved live reset on fresh leases before and after Discovery a
     await service.publish();
     expect(await service.publish()).toMatchObject({ state: "published" });
     expect(api.browserMembership()?.admitted).toEqual([peer(19), peer(20)]);
+    if (noDevices) {
+      await service.stop();
+      const stored = (await readStoredClaw())!;
+      const windows = { ownerDeviceSeconds: 1, memberPeerKeySeconds: 1, nodeSeconds: 1 };
+      const idle = await expireLivePeers(stored.client_trust!, windows, Number.MAX_SAFE_INTEGER);
+      await writeStoredClaw({ ...stored, client_trust: idle! });
+      service = f.open(() => cron);
+      api = (await service.liveAuthority())!;
+      await vi.waitFor(async () => {
+        await service.publish();
+        expect(api.browserMembership()?.admitted).toEqual([]);
+      });
+    }
     const oldJob = await addRemote(cron, {
       v: 2,
       clawId: f.identity.clawId,
       generation: f.identity.generation,
     });
-    expect(api.status()?.revision).toBe(4);
+    expect(api.status()?.revision).toBe(noDevices ? 5 : 4);
     const localJob = await cron.add(timer);
     activeJob = markCronJobActive(oldJob.id, {
       stateIdentityKey: captureOpenClawStateReadContext().admission.identity.key,
@@ -2928,12 +2953,27 @@ it("resumes the approved live reset on fresh leases before and after Discovery a
     expect(refused).toHaveBeenCalledWith(false, undefined, expect.anything());
     expect(createReset).not.toHaveBeenCalled();
     expect(api.reset.status().state).toBe("idle");
+    // A device removed earlier has no connection left, so its running reply is found by generation.
+    const stopPredecessorWork = vi.fn(async () => ({ status: "stopped" as const }));
+    service.bindEffects(async () => ({
+      captureConnections: () => [],
+      closeConnections: () => {},
+      revokeDeviceTokens: async (tokens) => [...tokens],
+      stopPredecessorWork,
+    }));
     await api.reset.start(() => {});
     expect(createReset.mock.calls[0]?.[2].impact.scheduledWork).toEqual({
       suspended: 1,
       retained: 1,
     });
     await waitForState(api.reset, "publication_pending");
+    await vi.waitFor(() =>
+      expect(stopPredecessorWork).toHaveBeenCalledExactlyOnceWith({
+        v: 2,
+        clawId: f.identity.clawId,
+        generation: "g1",
+      }),
+    );
     expect(sends).toEqual([]);
     expect((await cron.readJob(oldJob.id))?.enabled).toBe(false);
     expect((await cron.readJob(localJob.id))?.enabled).toBe(true);
@@ -2986,7 +3026,7 @@ it("resumes the approved live reset on fresh leases before and after Discovery a
     cron.stop();
     await cron.waitForIdle();
   }
-});
+}
 it("restores unsent setup, reconciles a lost reply, then restores enrollment without replacing custody", async ({
   state,
 }) => {
@@ -3361,6 +3401,13 @@ it("keeps other people connected while each membership change waits to be publis
   await checkMemberAndNodeGrants(state.stateDir, "connections");
 });
 
+it("keeps saved work after a restart with no devices left, until the member is removed", async ({
+  state,
+}) => {
+  state.applyEnv();
+  await checkMemberAndNodeGrants(state.stateDir, "expireAll");
+});
+
 it("retires member and node grants and pairings together on unlink", async ({ state }) => {
   state.applyEnv();
   await checkMemberAndNodeGrants(state.stateDir, "unlink");
@@ -3580,7 +3627,14 @@ async function checkConnections(
 
 async function checkMemberAndNodeGrants(
   stateDir: string,
-  action: "remove" | "endMember" | "endDevice" | "endReplacedDevice" | "unlink" | "connections",
+  action:
+    | "remove"
+    | "endMember"
+    | "endDevice"
+    | "endReplacedDevice"
+    | "expireAll"
+    | "unlink"
+    | "connections",
 ) {
   setRuntimeConfigSnapshot({
     gateway: {
@@ -3741,7 +3795,11 @@ async function checkMemberAndNodeGrants(
     const live = (await service.liveAuthority())!;
     const published = (await readStoredClaw())!.client_trust!;
     const accepted = published.delivery!.accepted!;
-    async function admit({ request, signer, result }: typeof member) {
+    const admit = (joined: typeof member) => admitOn(live, joined);
+    async function admitOn(
+      gatewayAuthority: typeof live,
+      { request, signer, result }: typeof member,
+    ) {
       const transport = {
         serverKey: accepted.serverKey,
         clientKey: request.peerKey,
@@ -3761,7 +3819,10 @@ async function checkMemberAndNodeGrants(
         nativeMlDsa87,
         signer.sign.bind(signer),
       );
-      const gateway = await live.answerBrowserChannel({ ...transport, hello: client.hello });
+      const gateway = await gatewayAuthority.answerBrowserChannel({
+        ...transport,
+        hello: client.hello,
+      });
       if (!gateway) {
         throw new Error("No challenge");
       }
@@ -3893,6 +3954,57 @@ async function checkMemberAndNodeGrants(
       expect(isOpenClawIdTunnelPrincipalCurrent(admitted!)).toBe(false);
       await service.reconcileRuntimePolicy();
       expect(admitRecordedOpenClawIdPrincipal(saved)).toBeUndefined();
+      return;
+    }
+    if (action === "expireAll") {
+      const saved = {
+        ...alice,
+        role: "reader",
+        authority: {
+          v: 2 as const,
+          clawId: f.identity.clawId,
+          generation: f.identity.generation,
+          grantId: member.result.grantId,
+        },
+      };
+      await service.stop();
+      const stored = (await readStoredClaw())!;
+      const windows = { ownerDeviceSeconds: 1, memberPeerKeySeconds: 1, nodeSeconds: 1 };
+      const idle = await expireLivePeers(stored.client_trust!, windows, Number.MAX_SAFE_INTEGER);
+      expect(idle!.subjects.flatMap((s) => s.devices)).toEqual([]);
+      await writeStoredClaw({ ...stored, client_trust: idle! });
+      service = f.open();
+      const stopRemovedMember = vi.fn(async () => {});
+      service.bindEffects(async () => ({
+        captureConnections: () => [],
+        closeConnections: () => {},
+        revokeDeviceTokens: async (tokens) => [...tokens],
+        stopRemovedMember,
+      }));
+      const empty = (await service.liveAuthority())!;
+      await vi.waitFor(async () => {
+        await service.publish();
+        expect(empty.browserMembership()?.admitted).toEqual([]);
+      });
+      await service.reconcileRuntimePolicy();
+      expect(admitRecordedOpenClawIdPrincipal(saved)).toEqual(saved);
+      // No device can connect, so nothing new can be sent or approved.
+      expect(admitRecordedOpenClawIdPrincipal(saved, "device")).toBeFalsy();
+      await expect(admitOn(empty, member)).rejects.toThrow();
+      await expect(admitOn(empty, node)).rejects.toThrow();
+      const head = await empty.membership.list(owner, guard);
+      await empty.membership.mutate(
+        owner,
+        {
+          action: "removeMember",
+          accountId: "alice",
+          revision: head.revision,
+          digest: head.digest,
+        },
+        guard,
+      );
+      await vi.waitFor(() => expect(stopRemovedMember).toHaveBeenCalledOnce());
+      expect(admitRecordedOpenClawIdPrincipal(saved)).toBeFalsy();
       return;
     }
     if (action === "unlink") {
