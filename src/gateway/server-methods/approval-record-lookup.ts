@@ -18,6 +18,7 @@ import {
   participationApprovalTurnActor,
 } from "../exec-approval-participation.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE } from "../method-scopes.js";
+import { isOpenClawIdTunnelPrincipalCurrent } from "../openclaw-id/tunnel-principal.js";
 import { canAccessOperatorApproval } from "../operator-approval-authorization.js";
 import type { OperatorApprovalRecord } from "../operator-approval-store.types.js";
 import { operatorSessionCap, resolveGatewayOperatorRoleActor } from "../operator-role-policy.js";
@@ -37,6 +38,7 @@ import { prepareProjectedSessionSharing } from "../session-sharing-read.js";
 import { createSessionListEntryFilter, type prepareSessionSharing } from "../session-sharing.js";
 import { resolveSessionStoreIdentity } from "../session-store-key.js";
 import type { ApprovalRequestAuthority } from "./approval-request-authority.js";
+import { resolveAuthenticatedPersonalGatewayProfileId } from "./gateway-personal-caller.js";
 import type { GatewayClient, RespondFn } from "./types.js";
 
 const APPROVAL_NOT_FOUND_DETAILS = {
@@ -271,6 +273,24 @@ export function bindApprovalReviewerDeviceIds<TPayload>(params: {
   }
 }
 
+/** The requester's other listed devices. The one that asked can be removed while its work goes on. */
+function isRequesterOnListedDevice(
+  record: Pick<ExecApprovalRecord<unknown>, "requestedByProfileId">,
+  client: GatewayClient | null,
+): boolean {
+  const principal = client?.internal?.openclawIdPrincipal;
+  const authority = principal?.authority;
+  return Boolean(
+    principal &&
+    principal.kind !== "node" &&
+    authority &&
+    "v" in authority &&
+    record.requestedByProfileId &&
+    resolveAuthenticatedPersonalGatewayProfileId(client) === record.requestedByProfileId &&
+    isOpenClawIdTunnelPrincipalCurrent(principal),
+  );
+}
+
 export function isApprovalRecordVisibleToClient<TPayload>(params: {
   record: ExecApprovalRecord<TPayload>;
   client: GatewayClient | null;
@@ -314,6 +334,9 @@ export function isApprovalRecordVisibleToClient<TPayload>(params: {
   );
   const clientDeviceId = normalizeNullableString(params.client?.connect?.device?.id);
   if (hasApprovalsScope && clientDeviceId && approvalReviewerDeviceIds.includes(clientDeviceId)) {
+    return true;
+  }
+  if (hasApprovalsScope && isRequesterOnListedDevice(params.record, params.client)) {
     return true;
   }
   if (requestedByDeviceId) {

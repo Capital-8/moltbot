@@ -9,6 +9,10 @@ import {
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { createAgentRuntimeIdentity } from "../agent-runtime-identity-token.js";
 import type { ExecApprovalRecord } from "../exec-approval-manager.js";
+import {
+  guardBrowserChannel,
+  type OpenClawIdTunnelPrincipal,
+} from "../openclaw-id/tunnel-principal.js";
 import { createOperatorApprovalSessionEventRuntime } from "../operator-approval-session-events.js";
 import {
   createPendingRecord,
@@ -161,6 +165,54 @@ describe("approval profile ownership", () => {
         },
       }),
     ).toBe(false);
+  });
+
+  it("shows an approval to the same person's other listed v2 devices only", () => {
+    const record: ExecApprovalRecord = {
+      id: "from-a-removed-device",
+      request: { command: "ok", sessionKey },
+      createdAtMs: 1,
+      expiresAtMs: 2,
+      requestedByProfileId: "person",
+      requestedByConnId: "old-laptop",
+      requestedByDeviceId: "old-laptop",
+    };
+    const device = (options: {
+      profileId?: string;
+      scopes?: string[];
+      listed?: boolean;
+      v1?: boolean;
+    }) => {
+      const principal: OpenClawIdTunnelPrincipal = {
+        kind: "member",
+        peerKey: `iroh:${"cd".repeat(32)}`,
+        accountId: "account",
+        role: "member",
+        authority: options.v1
+          ? { clawId: "claw", rootPub: "root", listedSeq: 1 }
+          : { v: 2, clawId: "claw", generation: "1", grantId: "grant" },
+      };
+      guardBrowserChannel(principal, () => options.listed ?? true);
+      const other = client(options.profileId ?? "person", options.scopes);
+      other.connId = "phone";
+      other.connect.device!.id = "phone";
+      other.connect.role = "operator";
+      other.internal = {
+        ...other.internal,
+        authenticatedOperator: true,
+        openclawIdPrincipal: principal,
+      };
+      return other;
+    };
+    for (const resolving of [false, true]) {
+      const visible = (options: Parameters<typeof device>[0]) =>
+        isApprovalRecordVisibleToClient({ record, client: device(options), resolving });
+      expect(visible({})).toBe(true);
+      expect(visible({ profileId: "someone-else" })).toBe(false);
+      expect(visible({ scopes: ["operator.read"] })).toBe(false);
+      expect(visible({ listed: false })).toBe(false);
+      expect(visible({ v1: true })).toBe(false);
+    }
   });
 
   it("binds the actual authority rather than payload, UI-routing, or synthetic client claims", () => {

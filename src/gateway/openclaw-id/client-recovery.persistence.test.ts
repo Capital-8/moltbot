@@ -3208,11 +3208,11 @@ it("restores unsent setup, reconciles a lost reply, then restores enrollment wit
     expect(replacedSession.isCurrent()).toBe(false);
     expect(capture).toHaveBeenCalledWith([peer(19)]);
     expect(close).toHaveBeenCalledExactlyOnceWith(["browser"]);
-    await vi.waitFor(() => expect(cancelRuns).toHaveBeenCalledWith(["browser"]));
     await vi.waitFor(async () => {
       await service.publish();
       expect(live.browserMembership()?.seq).toBe(3);
     });
+    expect(cancelRuns).not.toHaveBeenCalled();
     service.refreshBrowserChannels();
     expect(tunnel.push).toHaveBeenLastCalledWith(3, [peer(19)]);
     await expect(start()).rejects.toThrow("Invalid OpenClaw ID browser channel proof");
@@ -3260,8 +3260,9 @@ it("restores unsent setup, reconciles a lost reply, then restores enrollment wit
     ];
     for (const resume of recoveries) {
       (await resume()).release();
+      // Accepted work goes on when the device that sent it is no longer listed.
+      (await resume({ ...principal, peerKey: peer(20) })).release();
       for (const other of [
-        { ...principal, peerKey: peer(20) },
         { ...principal, authority: { ...principal.authority, grantId: "different" } },
         { ...principal, authority: { ...principal.authority, generation: "retired" } },
       ]) {
@@ -3339,14 +3340,14 @@ it("ends saved member work when the member is removed", async ({ state }) => {
   await checkMemberAndNodeGrants(state.stateDir, "endMember");
 });
 
-it("ends saved member work when its device is removed but the membership stays", async ({
+it("keeps saved member work when its device is removed, until the member is removed", async ({
   state,
 }) => {
   state.applyEnv();
   await checkMemberAndNodeGrants(state.stateDir, "endDevice");
 });
 
-it("ends a member's session and saved work when a browser replaced by kit is removed", async ({
+it("ends a member's session but keeps saved work when a browser replaced by kit is removed", async ({
   state,
 }) => {
   state.applyEnv();
@@ -3853,19 +3854,41 @@ async function checkMemberAndNodeGrants(
         guard,
       );
       expect(session.isCurrent()).toBe(false);
-      await vi.waitFor(() => expect(cancelRuns).toHaveBeenCalledWith(["member-run"]));
-      expect(closeConnections).toHaveBeenCalledWith(["member-run"]);
-      if (action === "endMember") {
+      await vi.waitFor(() => expect(closeConnections).toHaveBeenCalledWith(["member-run"]));
+      if (action !== "endMember") {
+        // The device is gone. The person and what they started are not.
+        expect(admitRecordedOpenClawIdPrincipal(saved)).toEqual(saved);
+        expect(admitRecordedOpenClawIdPrincipal(saved, "device")).toBeFalsy();
+        expect(isOpenClawIdTunnelPrincipalCurrent(admitted!)).toBe(true);
+        await service.reconcileRuntimePolicy();
+        expect(admitRecordedOpenClawIdPrincipal(saved)).toEqual(saved);
+        expect(cancelRuns).not.toHaveBeenCalled();
+        expect(stopRemovedMember).not.toHaveBeenCalled();
+        // Removing the person later ends it.
+        const later = await vi.waitFor(() => membership.list(owner, guard));
+        await membership.mutate(
+          owner,
+          {
+            action: "removeMember",
+            accountId: "alice",
+            revision: later.revision,
+            digest: later.digest,
+          },
+          guard,
+        );
         await vi.waitFor(() => expect(stopRemovedMember).toHaveBeenCalledOnce());
-        const active = stopRemovedMember.mock.calls[0]![1];
-        expect(active.size).toBeGreaterThan(0);
-        expect(active.has(member.result.grantId)).toBe(false);
-        await vi.waitFor(() => membership.list(owner, guard));
+        expect(admitRecordedOpenClawIdPrincipal(saved)).toBeFalsy();
+        expect(isOpenClawIdTunnelPrincipalCurrent(admitted!)).toBe(false);
+        return;
       }
+      await vi.waitFor(() => expect(cancelRuns).toHaveBeenCalledWith(["member-run"]));
+      await vi.waitFor(() => expect(stopRemovedMember).toHaveBeenCalledOnce());
+      const active = stopRemovedMember.mock.calls[0]![1];
+      expect(active.size).toBeGreaterThan(0);
+      expect(active.has(member.result.grantId)).toBe(false);
+      await vi.waitFor(() => membership.list(owner, guard));
       const subjects = (await readStoredClaw())!.client_trust!.subjects;
-      expect(subjects.some((s) => s.registration.accountId === "alice")).toBe(
-        action !== "endMember",
-      );
+      expect(subjects.some((s) => s.registration.accountId === "alice")).toBe(false);
       expect(admitRecordedOpenClawIdPrincipal(saved)).toBeFalsy();
       expect(isOpenClawIdTunnelPrincipalCurrent(admitted!)).toBe(false);
       await service.reconcileRuntimePolicy();

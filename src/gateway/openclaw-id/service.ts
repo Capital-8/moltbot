@@ -449,8 +449,17 @@ export function createOpenClawIdService(params: {
           const removed = [...gone, ...removedNodes];
           if (removed.length) {
             const effects = browserEffects;
-            const ids = effects?.captureConnections(removed) ?? [];
-            effects?.closeConnections(ids);
+            // A device that goes ends only its own access: work it started belongs to the person, and
+            // goes on while they keep their grant.
+            const ended = previous.subjects
+              .filter(
+                (s) =>
+                  !trust.subjects.some((n) => n.registration.grantId === s.registration.grantId),
+              )
+              .flatMap((s) => s.devices.map((d) => d.peerKey))
+              .concat(removedNodes);
+            const endedRuns = (ended.length && effects?.captureConnections(ended)) || [];
+            effects?.closeConnections(effects.captureConnections(removed));
             if (admittedBrowser && admittedBrowser.isCurrent()) {
               admittedBrowser.admitted = admittedBrowser.admitted.filter(
                 (peer) => !removed.includes(peer),
@@ -465,8 +474,8 @@ export function createOpenClawIdService(params: {
               if (removedNodes.length) {
                 await sink?.removeNodePairings?.(removedNodes);
               }
-              if (ids.length) {
-                await sink?.cancelRuns?.(ids);
+              if (endedRuns.length) {
+                await sink?.cancelRuns?.(endedRuns);
               }
             })().catch(() => params.log.warn("openclaw-id: access removal cleanup unconfirmed"));
           }
@@ -1146,7 +1155,7 @@ export function createOpenClawIdService(params: {
     authority: getAuthority,
     current: () => authority,
     enabled: remoteEnabled,
-    scheduledOwner(peerKey, recorded) {
+    scheduledOwner(recorded, access) {
       const current = admittedBrowser;
       if (!enabled()) {
         return undefined;
@@ -1160,7 +1169,10 @@ export function createOpenClawIdService(params: {
       if (!current?.isCurrent()) {
         return null;
       }
-      const principal = current.principal(peerKey);
+      if (access === "person") {
+        return current.person(recorded);
+      }
+      const principal = current.principal(recorded.peerKey);
       if (
         !principal ||
         principal.kind === "node" ||

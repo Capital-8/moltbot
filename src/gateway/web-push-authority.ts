@@ -76,7 +76,8 @@ export function currentPushDevice(
   let principal: OpenClawIdTunnelPrincipal | undefined;
   let tokenScopes: readonly string[] | undefined;
   if (binding.openclawIdPrincipal) {
-    principal = admitRecordedOpenClawIdPrincipal(binding.openclawIdPrincipal) ?? undefined;
+    principal =
+      admitRecordedOpenClawIdPrincipal(binding.openclawIdPrincipal, "device") ?? undefined;
     if (!principal) {
       return undefined;
     }

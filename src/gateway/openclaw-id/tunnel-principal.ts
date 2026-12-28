@@ -41,9 +41,14 @@ export type OpenClawIdTunnelPrincipalLookup = (
 ) => OpenClawIdTunnelPrincipal | undefined;
 
 let resolver: OpenClawIdTunnelPrincipalResolver | undefined;
+/**
+ * What a saved principal must still have. Work already accepted belongs to the person, so it asks for
+ * the person's access. Anything sent to a device, such as a notification, asks for that device.
+ */
+export type RecordedAccess = "person" | "device";
 export type ScheduledOwnerLookup = (
-  peerKey: string,
   recorded: OpenClawIdTunnelPrincipal,
+  access: RecordedAccess,
 ) => (GenerationLineage & { grantId: string }) | undefined | null;
 let scheduledOwner: ScheduledOwnerLookup | undefined;
 let lookup: OpenClawIdTunnelPrincipalLookup | undefined;
@@ -168,6 +173,7 @@ export function isOpenClawIdTunnelPrincipalCurrent(principal: OpenClawIdTunnelPr
 /** Checks the saved v2 grant itself, so work already admitted does not depend on its browser channel. */
 export function isOpenClawIdScheduledPrincipalCurrent(
   principal: OpenClawIdTunnelPrincipal,
+  access: RecordedAccess = "person",
 ): boolean | null {
   if (
     scheduledOwner &&
@@ -175,7 +181,7 @@ export function isOpenClawIdScheduledPrincipalCurrent(
     principal.authority &&
     "v" in principal.authority
   ) {
-    const current = scheduledOwner(principal.peerKey, principal);
+    const current = scheduledOwner(principal, access);
     return current === null
       ? null
       : current !== undefined && sameAuthority(principal.authority, current);
@@ -186,8 +192,9 @@ export function isOpenClawIdScheduledPrincipalCurrent(
 /** Binds v2 principals to their saved grant for later checks; null means membership is unavailable. */
 export function admitRecordedOpenClawIdPrincipal(
   recorded: OpenClawIdTunnelPrincipal,
+  access: RecordedAccess = "person",
 ): OpenClawIdTunnelPrincipal | undefined | null {
-  const current = isOpenClawIdScheduledPrincipalCurrent(recorded);
+  const current = isOpenClawIdScheduledPrincipalCurrent(recorded, access);
   if (!current) {
     return current === null ? null : undefined;
   }
@@ -195,7 +202,10 @@ export function admitRecordedOpenClawIdPrincipal(
     return recorded;
   }
   const principal = Object.freeze({ ...recorded });
-  guardBrowserChannel(principal, () => isOpenClawIdScheduledPrincipalCurrent(recorded) === true);
+  guardBrowserChannel(
+    principal,
+    () => isOpenClawIdScheduledPrincipalCurrent(recorded, access) === true,
+  );
   return principal;
 }
 
