@@ -8567,7 +8567,7 @@ extension NodeAppModel {
             guard self.chatSessionKey == key else { return .unavailable }
             if let chat = self.chatPresentation.viewModel, chat.sessionKey == key {
                 if chat.hasAppliedLiveHistory { return .ready }
-                if !chat.isLoading, self.isSceneActive { return .unavailable }
+                if !chat.isLoading, !chat.isRecoveringHistory, self.isSceneActive { return .unavailable }
             }
         }
         switch GatewayStatusBuilder.buildChat(appModel: self) {
@@ -8585,7 +8585,7 @@ extension NodeAppModel {
         self.cancelCompletionLaunch()
     }
 
-    private func cancelCompletionLaunch() {
+    func cancelCompletionLaunch() {
         guard self.completionLaunch != nil else { return }
         self.pendingCompletion = nil
         self.completionLaunch = nil
