@@ -612,54 +612,50 @@ openclaw-pending-session-create {
   min-height: 0;
 }
 
-.chat-virtual-sizer,
-.chat-virtual-block {
-  transition-property: none;
-  width: 100%;
-}
-
 @property --chat-follow-offset {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 
-.chat-virtual-sizer {
+.chat-thread.chat-thread--from-end {
+  display: flex;
+  flex-direction: column-reverse;
+
+  & > .chat-position-rail {
+    order: 1;
+    flex: none;
+  }
+
+  & > .chat-thread-content {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    justify-content: flex-end;
+    margin-bottom: auto;
+    overflow: visible clip;
+
+    & > * {
+      flex: none;
+    }
+
+    & > .chat-thread-inner {
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      top: var(--chat-follow-offset);
+    }
+  }
+}
+
+.chat-virtual-header {
   position: relative;
-  top: var(--chat-follow-offset);
+  z-index: 1;
 }
 
 .chat-virtual-row[data-streaming-row] .chat-agent-run-body > .chat-working-indicator:last-child {
   position: relative;
   bottom: var(--chat-follow-offset);
-}
-
-.chat-thread-inner--virtual {
-  contain: size layout;
-}
-
-.chat-virtual-clip {
-  position: absolute;
-  overflow-y: clip;
-  overflow-clip-margin: 10px;
-}
-
-.chat-virtual-track {
-  &::before,
-  &::after {
-    flex: 1;
-    content: "";
-  }
-}
-
-.chat-virtual-layer {
-  position: sticky;
-  flex: 1;
-  contain: size;
-}
-
-.chat-virtual-block {
-  position: absolute;
 }
 
 .chat-virtual-row {
@@ -684,6 +680,13 @@ openclaw-pending-session-create {
   &:focus-within {
     overflow-clip-margin: 10px;
   }
+}
+
+.chat-virtual-row.chat-virtual-row--retained {
+  position: absolute;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .chat-virtual-row:has(

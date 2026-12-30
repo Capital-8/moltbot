@@ -7,7 +7,6 @@ import {
   observeTextareaOverflow,
   scheduleTextareaHeightAdjustment,
 } from "./chat-composer-dom.ts";
-import { subscribeTranscriptScroll } from "./chat-transcript-scroll-events.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -167,8 +166,6 @@ it.each([
         })
       : undefined;
     const thread = document.createElement("div");
-    const onLayout = vi.fn();
-    const unsubscribe = subscribeTranscriptScroll(thread, onLayout);
     observeTextareaOverflow(textarea, () => thread);
     try {
       await new Promise(requestAnimationFrame);
@@ -182,7 +179,6 @@ it.each([
           clientHeight: { value: 60 },
           scrollHeight: { value: 84 },
         });
-        onLayout.mockClear();
         entry.borderBoxSize = [{ inlineSize: 180, blockSize: 60 }];
         deliver?.([entry as unknown as ResizeObserverEntry], {} as ResizeObserver);
         if (richEditor) {
@@ -190,7 +186,6 @@ it.each([
           expect(requestSync).not.toHaveBeenCalled();
           expect(editor.hasAttribute("data-composer-overflow")).toBe(true);
           expect(textarea.hasAttribute("data-composer-overflow")).toBe(true);
-          expect(onLayout).toHaveBeenCalledWith({ type: "composer-layout", changed: true });
         } else {
           expect(frame).toHaveBeenCalledOnce();
           const cancelFrame = vi.spyOn(window, "cancelAnimationFrame");
@@ -200,7 +195,6 @@ it.each([
       }
     } finally {
       disconnectTextareaOverflowObserver(textarea);
-      unsubscribe();
       stopEditor?.();
       textarea.remove();
       vi.unstubAllGlobals();

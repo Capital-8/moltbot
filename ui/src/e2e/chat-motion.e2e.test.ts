@@ -18,8 +18,6 @@ type SendMotionFrame = {
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
-  blockTop: number | null;
-  blockHeight: number | null;
   transform: string | null;
 };
 type SendMotionScroll = { behavior?: ScrollBehavior; jump: number; remaining: number };
@@ -65,7 +63,6 @@ async function observeSendMotion(page: Page, prompt: string) {
         (element) => element.dataset.messageText === text,
       );
       firstBubble ??= bubble;
-      const block = bubble?.closest<HTMLElement>(".chat-virtual-block");
       const bounds = bubble?.getBoundingClientRect();
       const style = bubble ? getComputedStyle(bubble) : undefined;
       probe.frames.push({
@@ -76,8 +73,6 @@ async function observeSendMotion(page: Page, prompt: string) {
         scrollTop: thread.scrollTop,
         scrollHeight: thread.scrollHeight,
         clientHeight: thread.clientHeight,
-        blockTop: block?.getBoundingClientRect().top ?? null,
-        blockHeight: block?.getBoundingClientRect().height ?? null,
         transform: style?.transform ?? null,
       });
       frame = requestAnimationFrame(sample);

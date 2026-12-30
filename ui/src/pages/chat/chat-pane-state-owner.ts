@@ -751,7 +751,7 @@ export abstract class ChatPaneStateOwner {
   protected historyReaderIntent = false;
   protected historyAutoLoadBlocked = false;
   protected historyIntentTimer: number | null = null;
-  protected transcriptScrollTop: number | null = null;
+  protected transcriptEndDistance: number | null = null;
   protected readonly olderCursorsSeen = new Set<string>();
 
   constructor(

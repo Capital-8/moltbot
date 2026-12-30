@@ -41,23 +41,19 @@ export function saveChatSessionScrollPosition(
   setSessionCacheValue(
     getPaneScrollTops(paneId),
     normalizeDefaultMainSessionAliasForUi(sessionKey) || sessionKey,
-    {
-      scrollTop: Math.max(0, position.scrollTop),
-      anchorToEnd: position.anchorToEnd,
-    },
+    { ...position, scrollTop: Math.max(0, position.scrollTop) },
   );
 }
 
 export type ChatScrollHost = {
   renderLifecycle: Pick<RenderLifecycle, "afterCommit">;
-  chatLastScrollTop: number;
+  chatLastEndDistance: number;
   chatLastScrollHeight?: number;
   chatHasAutoScrolled: boolean;
   chatFollowLocked: boolean;
   chatReadingHistory: boolean;
   chatNewMessagesBelow: boolean;
   chatIsProgrammaticScroll?: () => boolean;
-  chatIsMaintenanceScroll?: () => boolean;
   chatIsTranscriptFiltered?: () => boolean;
   chatScrollElement?: () => HTMLElement | null;
   chatScrollToEnd?: (options: ChatScrollToEndOptions) => boolean;
@@ -220,12 +216,11 @@ function updateChatScrollPosition(
   takeover?: boolean | "reader",
 ): void {
   const scrollTop = Math.max(0, container.scrollTop);
-  const delta = scrollTop - host.chatLastScrollTop;
-  host.chatLastScrollTop = scrollTop;
-  host.chatLastScrollHeight = container.scrollHeight;
-  const isUserScrollUp = takeover !== undefined || (delta < 0 && !host.chatIsMaintenanceScroll?.());
   const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-  if ((host.chatIsProgrammaticScroll?.() || host.chatIsMaintenanceScroll?.()) && !isUserScrollUp) {
+  const delta = host.chatLastEndDistance - distanceFromBottom;
+  host.chatLastEndDistance = distanceFromBottom;
+  host.chatLastScrollHeight = container.scrollHeight;
+  if (host.chatIsProgrammaticScroll?.() && takeover === undefined) {
     if (distanceFromBottom <= CHAT_TRANSCRIPT_END_THRESHOLD_PX) {
       host.chatNewMessagesBelow = false;
     }
@@ -233,7 +228,8 @@ function updateChatScrollPosition(
   }
   if (
     (takeover === false && scrollTop > 0) ||
-    (isUserScrollUp && distanceFromBottom > CHAT_TRANSCRIPT_END_THRESHOLD_PX)
+    ((takeover !== undefined || delta < 0) &&
+      distanceFromBottom > CHAT_TRANSCRIPT_END_THRESHOLD_PX)
   ) {
     host.chatHasAutoScrolled = true;
     host.chatFollowLocked = true;
@@ -256,7 +252,7 @@ export function resetChatScroll(host: ChatScrollHost): void {
   host.chatHasAutoScrolled = false;
   host.chatFollowLocked = false;
   host.chatReadingHistory = false;
-  host.chatLastScrollTop = 0;
+  host.chatLastEndDistance = 0;
   host.chatLastScrollHeight = 0;
   host.chatNewMessagesBelow = false;
 }

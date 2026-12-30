@@ -26,7 +26,6 @@ import { loadOlderHistoryPage } from "./chat-history-page-visibility.ts";
 import {
   chatHistoryOlderSelector,
   captureOlderHistoryWindow,
-  stageNextOlderPage,
   type StagedOlderHistory,
   readOlderHistoryWindow,
 } from "./chat-history-request.ts";
@@ -40,7 +39,7 @@ import {
 import { syncSelectedSessionMessageSubscription } from "./chat-history-subscription.ts";
 import { loadChatHistory, resumePendingChatHistoryLoad } from "./chat-history.ts";
 import {
-  CHAT_HISTORY_PREFETCH_EDGE_PX,
+  CHAT_HISTORY_PREFETCH_SCREENS,
   CHAT_HISTORY_INTENT_IDLE_MS,
   preparePaneSessionHandoff,
 } from "./chat-pane-shared.ts";
@@ -53,6 +52,7 @@ import { getTranscriptState } from "./components/chat-thread-interactions.ts";
 import {
   captureChatSessionScrollPosition,
   readTranscriptViewport,
+  transcriptEndDistance,
 } from "./components/chat-transcript-scroll-events.ts";
 import { persistChatComposerState } from "./composer-draft-storage.ts";
 import { saveChatSessionScrollPosition } from "./scroll.ts";
@@ -239,7 +239,7 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
       window.clearTimeout(this.historyIntentTimer);
       this.historyIntentTimer = null;
     }
-    this.transcriptScrollTop = null;
+    this.transcriptEndDistance = null;
     this.olderCursorsSeen.clear();
   }
 
@@ -252,7 +252,7 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
     }
   }
 
-  protected evaluateHistoryEdge(beforeInitialReveal = false, upwardInput = false): boolean | void {
+  protected evaluateHistoryEdge(beforeInitialReveal = false): boolean | void {
     const { state, history, transcript } = this;
     if (!state) {
       return false;
@@ -290,21 +290,13 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
     ) {
       return;
     }
-    this.transcriptScrollTop ??= root.scrollTop;
+    this.transcriptEndDistance ??= transcriptEndDistance(readTranscriptViewport(root));
     if (readerIntent) {
-      if (root.scrollTop > CHAT_HISTORY_PREFETCH_EDGE_PX) {
-        if (upwardInput && !this.#activeOlder && !parseCatalogSessionKey(state.sessionKey)) {
-          this.#registerOlderReads(state);
-          stageNextOlderPage(state, this.stagedOlder);
-        }
+      if (transcript.startDistance > CHAT_HISTORY_PREFETCH_SCREENS * root.clientHeight) {
         return;
       }
     } else {
-      if (
-        (transcript.observedScrollTop ?? 0) >= 1 ||
-        root.clientHeight <= 0 ||
-        root.scrollHeight > root.clientHeight
-      ) {
+      if (root.clientHeight <= 0 || root.scrollHeight > root.clientHeight) {
         return;
       }
       this.#historyViewportFillAttempted = true;
@@ -336,10 +328,11 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
         : event.target instanceof HTMLElement
           ? event.target
           : null;
-    const previousScrollTop = this.transcriptScrollTop;
+    const previousDistance = this.transcriptEndDistance;
     const viewport = root ? readTranscriptViewport(root) : null;
+    const distance = viewport && transcriptEndDistance(viewport);
     if (viewport) {
-      this.transcriptScrollTop = viewport.scrollTop;
+      this.transcriptEndDistance = distance;
       const renderedSessionKey = this.transcript.renderedSessionKey;
       const stateSessionKey = this.state?.sessionKey;
       if (
@@ -347,25 +340,21 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
         stateSessionKey &&
         areUiSessionKeysEquivalent(renderedSessionKey, stateSessionKey)
       ) {
-        saveChatSessionScrollPosition(
-          this.paneId,
-          renderedSessionKey,
-          captureChatSessionScrollPosition(viewport),
-        );
+        saveChatSessionScrollPosition(this.paneId, renderedSessionKey, {
+          ...captureChatSessionScrollPosition(viewport),
+          ...this.transcript.readingRow,
+        });
       }
     }
     if (
-      viewport !== null &&
-      previousScrollTop !== null &&
-      viewport.scrollTop !== previousScrollTop &&
+      distance !== null &&
+      previousDistance !== null &&
+      distance !== previousDistance &&
       this.transcript.isPositionSettled &&
       !this.history.loadingOlder &&
-      !this.transcript.isProgrammaticScroll &&
-      !this.transcript.isMaintenanceScroll
+      !this.transcript.isProgrammaticScroll
     ) {
-      const upward =
-        viewport.scrollTop < previousScrollTop &&
-        viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight;
+      const upward = distance > previousDistance;
       const continued = this.transcript.continuesReading;
       if (
         !upward ||
@@ -395,13 +384,10 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
       return;
     }
     if (this.historyIntentTimer === null) {
-      this.transcriptScrollTop = root.scrollTop;
-    }
-    if (root.scrollTop <= CHAT_HISTORY_PREFETCH_EDGE_PX) {
-      this.transcript.cancelScroll();
+      this.transcriptEndDistance = transcriptEndDistance(readTranscriptViewport(root));
     }
     this.#recordReaderDirection(true);
-    this.evaluateHistoryEdge(false, true);
+    this.evaluateHistoryEdge();
   }
 
   protected readonly searchEarlier = () => {
@@ -518,11 +504,6 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
           }
         }
         const { prependNativeHistoryPage } = await loadOlderHistoryPage();
-        if (!history.loadingOlder && readerIntent && this.transcript.awaitingStartRow) {
-          await new Promise((resolve) => {
-            requestAnimationFrame(() => requestAnimationFrame(resolve));
-          });
-        }
         prepended = await prependNativeHistoryPage(this, state, staged, read, window, first, {
           readerIntent,
           compactFill,
@@ -540,7 +521,8 @@ export abstract class ChatPaneHistory extends ChatPaneSnapshotHydration {
             isRetryableChatReadError(error, "chat.history") ||
             (error instanceof GatewayRequestError && error.gatewayCode === "UNAVAILABLE"),
         };
-        this.transcriptScrollTop = this.transcript.scrollElement?.scrollTop ?? null;
+        const root = this.transcript.scrollElement;
+        this.transcriptEndDistance = root && transcriptEndDistance(readTranscriptViewport(root));
       }
       return false;
     } finally {

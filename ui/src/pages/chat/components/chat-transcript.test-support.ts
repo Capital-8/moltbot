@@ -105,11 +105,6 @@ export function transcriptRows(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>(".chat-virtual-row")];
 }
 
-export function transcriptSize(container: ParentNode): number {
-  const extent = requireElement(container, ".chat-thread-inner--virtual");
-  return Number.parseFloat(extent.style.height);
-}
-
 export async function flushDeferredRowPrune(): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, 0);

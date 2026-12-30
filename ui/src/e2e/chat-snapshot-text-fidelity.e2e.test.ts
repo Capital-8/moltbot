@@ -86,7 +86,7 @@ suite.define(() => {
           });
           await page.reload();
           await gateway.waitForRequest("connect");
-          await page.locator(".chat-thread-inner--virtual").waitFor({ state: "visible" });
+          await page.locator(".chat-thread-inner").waitFor({ state: "visible" });
           await page.waitForFunction(() => Reflect.get(window, "__activeTranscriptReload").ready);
           await gateway.setHistoryMessages(twoRounds ? fixture.intermediate : fixture.live);
           await gateway.resolveDeferred("connect");
@@ -115,10 +115,7 @@ suite.define(() => {
                 const run = document.querySelector<HTMLElement>(
                   '.chat-thread .chat-virtual-row[data-virtual-row-key^="agent-run:"]',
                 );
-                return (
-                  run?.textContent.includes("The synthetic inspection is complete.") &&
-                  Math.abs(run.getBoundingClientRect().height - Number(run.dataset.rowSize)) <= 0.5
-                );
+                return run?.textContent.includes("The synthetic inspection is complete.");
               });
               await page.waitForFunction(refreshedTranscriptIsAtEnd);
             }

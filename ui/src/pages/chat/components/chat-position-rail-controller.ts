@@ -289,7 +289,6 @@ export function createPositionRail(props: PositionRailParams) {
           reader.followingResize = false;
           reader.resizeTarget = undefined;
         } else if (observation.type === "resize" && layoutVisible && viewportHeight) {
-          reader.followActive ||= observation.resumeFollow === true;
           syncReaderViewport(observation.viewport);
           requestObservation();
         }

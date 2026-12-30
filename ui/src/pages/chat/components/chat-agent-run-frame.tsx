@@ -83,7 +83,10 @@ type FrameBodyProps = {
 function FrameBody(props: FrameBodyProps & { completedFragment: boolean }): JSX.Element {
   return (
     <Show when={props.completedFragment} fallback={<RetainedFrameBody {...props} />}>
-      <For each={props.parts} keyed={(part) => `${part.kind}:${part.key}`}>
+      <For
+        each={props.parts}
+        keyed={(part) => (props.parts.length === 1 ? part.kind : `${part.kind}:${part.key}`)}
+      >
         {(part) =>
           props.children(() => {
             const value = part();

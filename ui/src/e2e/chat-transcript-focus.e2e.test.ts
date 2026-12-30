@@ -150,7 +150,7 @@ suite.define(() => {
         (element, { edge: placementEdge, sparse: isSparse }) => {
           const rows = [...element.querySelectorAll<HTMLElement>(".chat-virtual-row")];
           const range = element
-            .querySelector<HTMLElement>(".chat-thread-inner--virtual")!
+            .querySelector<HTMLElement>(".chat-thread-inner")!
             .getBoundingClientRect();
           const focused = document.activeElement?.closest<HTMLElement>(".chat-virtual-row");
           const edgeRow = placementEdge === "first" ? rows[0]! : rows.at(-1)!;

@@ -45,31 +45,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("reuses the observed scroll offset until a resized viewport reaches the start", async () => {
-  const { pane, thread, request, setHeight, evaluate } = setup();
-  let observedScrollTop = 1500;
-  Object.defineProperty(pane.transcript, "observedScrollTop", {
-    configurable: true,
-    get: () => observedScrollTop,
-  });
-  setHeight(2000);
-  thread.addEventListener("scroll", (event) => pane.handleTranscriptScroll(event));
-  thread.scrollTop = 1500;
-  thread.dispatchEvent(new Event("scroll"));
-  const geometry = vi.spyOn(thread, "scrollHeight", "get");
-
-  await evaluate();
-  await evaluate();
+it("waits for a reader until the loaded history starts within six screens", async () => {
+  const { pane, thread, request, setHeight } = setup();
+  let startDistance = 6 * thread.clientHeight + 1;
+  vi.spyOn(pane.transcript, "startDistance", "get").mockImplementation(() => startDistance);
+  setHeight(9000);
+  pane.historyReaderIntent = true;
+  pane.evaluateHistoryEdge();
   expect(request).not.toHaveBeenCalled();
-  expect(geometry).not.toHaveBeenCalled();
-
-  setHeight(400);
-  observedScrollTop = 0;
-  thread.scrollTop = 0;
-  expect(pane.transcriptScrollTop).toBe(1500);
-  await evaluate();
+  startDistance -= 1;
+  pane.evaluateHistoryEdge();
   expect(request).toHaveBeenCalledOnce();
-  expect(pane.historyReaderIntent).toBe(false);
+  await pane.loadOlderMessages();
 });
 
 it("fills one page until reopened, without filling the prefetch margin", async () => {
