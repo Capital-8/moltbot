@@ -282,6 +282,8 @@ const automationEditMessages = {
   owner: "Only this automation’s owner or an administrator can change it.",
   takeOwnership:
     "To change what this automation does, take ownership of it on the Automations page first.",
+  sharedOwnerDisabled:
+    "This automation belongs to another person, and OpenClaw ID is disabled so Shared owner cannot take ownership to change what it does. Edit it as its owner or from its owning session.",
   separately: "Change this automation’s owner and what it does in separate saves.",
   enableSeparately: "Save this change first, then turn the automation on.",
   ownerApproval:

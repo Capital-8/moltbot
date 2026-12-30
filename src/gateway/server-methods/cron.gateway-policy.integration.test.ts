@@ -2218,6 +2218,29 @@ it("checks OpenClaw ID before offering an active job to Shared owner and permits
   });
 });
 
+it("refuses implicit Shared-owner admin rewrites when OpenClaw ID is disabled", async () => {
+  await withSharedOwner(async ({ cron, context, call, readJobs, source, tokenAdmin }) => {
+    const alice = profileWriter("alice");
+    const id = expectDefined(alice.authenticatedUserProfile, "owner").profileId;
+    const job = await cron.add(jobInput, ownedBy(id, source));
+    const before = await readJobs();
+    const config = vi.spyOn(context, "getRuntimeConfig").mockReturnValue({});
+    const locked = vi.spyOn(cron, "updateWithPrecondition");
+    try {
+      const res = await call(tokenAdmin, "cron.update", {
+        id: job.id,
+        patch: { payload: { kind: "agentTurn", message: "Updated prompt" } },
+      });
+      expectDenied(res, "OpenClaw ID is disabled so Shared owner cannot take ownership");
+      expect(locked).not.toHaveBeenCalled();
+      expect(await readJobs()).toEqual(before);
+    } finally {
+      config.mockRestore();
+      locked.mockRestore();
+    }
+  });
+});
+
 it("checks paused Shared destinations at read and commit without requiring the sender to take ownership", async () => {
   await withSharedOwner(async ({ cron, context, call, readJobs, source }) => {
     const alice = profileWriter("alice");

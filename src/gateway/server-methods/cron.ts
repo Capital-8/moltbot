@@ -39,6 +39,7 @@ import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { isOperatorAuthorityUnavailable } from "../../infra/operator-authority-error.js";
 import { normalizeAccountId } from "../../routing/account-id.js";
+import { isOpenClawIdEnabled } from "../../shared/openclaw-id-policy.js";
 import { operatorScopeSatisfied } from "../../shared/operator-scope-compat.js";
 import {
   getCronManagementAuthority,
@@ -286,6 +287,14 @@ export const cronHandlers: GatewayRequestHandlers = {
       }
       if (!currentJob.enabled && patch.enabled === true) {
         respondUpdateError(new AutomationEditError("enableSeparately"));
+        return;
+      }
+      if (
+        !ownerChange &&
+        human.profileId === GATEWAY_OWNER_PROFILE_ID &&
+        !isOpenClawIdEnabled(cfg.gateway?.openclawId)
+      ) {
+        respondUpdateError(new AutomationEditError("sharedOwnerDisabled"));
         return;
       }
       patch.ownerProfileId = human.profileId;
