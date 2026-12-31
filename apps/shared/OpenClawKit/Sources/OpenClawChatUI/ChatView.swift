@@ -1314,7 +1314,8 @@ extension OpenClawChatView {
             liveToolCalls: ChatRowPassInputs.liveToolCallsByRun(calls),
             peers: ChatPeerAuthorship.placements(in: transcript.rows, model: self.viewModel),
             replyLines: transcript.replyLines,
-            forwarded: forwarded)
+            forwarded: forwarded,
+            actionSources: transcript.actionSources)
     }
 
     @ViewBuilder
@@ -1358,7 +1359,7 @@ extension OpenClawChatView {
         #else
         let shown = msg
         #endif
-        let content = {
+        let content = { (inputs: ChatRowPassInputs) in
             #if os(iOS)
             ChatTranscriptMessageContent(
                 chat: self,
@@ -1400,12 +1401,14 @@ extension OpenClawChatView {
                 onboarding: self.style == .onboarding,
                 showsComposer: self.showsComposer,
                 assistantName: self.assistantName)
-            ChatHistoricalTextRow(inputs: key, content: content).equatable()
+            ChatHistoricalTextRow(inputs: key) { [inputs = inputs.forHistoricalText] in
+                content(inputs)
+            }.equatable()
         } else {
-            content()
+            content(inputs)
         }
         #else
-        content()
+        content(inputs)
         #endif
     }
 
@@ -1426,8 +1429,7 @@ extension OpenClawChatView {
         sourcePreviews: [ChatSourcePreview],
         showsActions: Bool) -> some View
     {
-        let actionMessage = msg.presentationBlockIndex == nil ? msg :
-            self.viewModel.transcriptMessages.first(where: { $0.id == msg.id }) ?? msg
+        let actionMessage = inputs.actionMessage(for: msg)
         let isUser = msg.role.lowercased() == "user"
         let isOwn = isUser && inputs.peers[msg.presentationID] == nil
         #if os(iOS)
