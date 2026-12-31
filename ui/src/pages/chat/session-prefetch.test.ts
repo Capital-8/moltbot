@@ -562,6 +562,19 @@ describe("saved chat refresh", () => {
     expect(request.mock.calls.map(sessionKeyFromCall)).toEqual(["agent:main:hidden"]);
   });
 
+  it("counts a chat opened in a background tab once that tab is shown", async () => {
+    const sessionKey = "agent:main:background-tab";
+    const openedAt = () => store.readSavedAt(cacheKey(sessionKey));
+    fixture.setVisibility("hidden");
+    updatePrefetch(prefetchState(historyRequest(), null, { openSessionKeys: [sessionKey] }));
+    expect(openedAt()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    fixture.setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(openedAt()).toBe(NOW + 5_000);
+  });
+
   it("logs fetch errors without retrying or stopping later chats", async () => {
     const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
     const request = vi.fn(async (_method: string, params: unknown) => {
