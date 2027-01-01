@@ -391,11 +391,13 @@ it.each(["before", "after"] as const)(
     onTestFinished(chatOutboxOwner(host).subscribe(host));
     onTestFinished(() => setChatQueuePaused(host, false));
     await host.sessions.refresh({ agentId: "main", force: true });
+    host.connected = false;
     for (const text of ["Meeting notes", "Visible follow-up"]) {
       host.chatMessage = text;
       await handleSendChat(host, undefined, { followUpMode: "queue" });
     }
     expect(host.chatQueue).toHaveLength(2);
+    host.connected = true;
     const sourceId = host.chatQueue[0]!.id;
     const selection = switchChatModel(host, `openai/${model}`);
     beginQueuedMessageEdit(host, sourceId);

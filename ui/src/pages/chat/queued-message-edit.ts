@@ -125,13 +125,14 @@ export function isQueuedMessageBeingEdited(
 export function beginQueuedMessageEdit(
   host: QueuedMessageEditHost,
   id: string,
+  gatewayItem?: ChatQueueItem,
 ): QueuedMessageEditResult {
   const owner = currentQueuedMessageEditOwner(host);
-  const item = locateVisibleQueuedMessage(host, id)?.item;
+  const item = gatewayItem ?? locateVisibleQueuedMessage(host, id)?.item;
   if (
     !owner ||
     !item ||
-    !isMovableChatQueueItem(item) ||
+    (!gatewayItem && !isMovableChatQueueItem(item)) ||
     Boolean(item.attachmentStorageError) ||
     Boolean(item.attachments?.some((attachment) => !getChatAttachmentDataUrl(attachment))) ||
     item.localCommandName ||

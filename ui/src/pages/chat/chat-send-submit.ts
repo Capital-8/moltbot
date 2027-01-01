@@ -746,13 +746,17 @@ async function submitChat(
       !connectionBound && !recoveryRunId && !applyRunPolicy
         ? getChatRefreshSendTarget(host)
         : undefined;
-    const followUpMode = host.hasPendingInitialTurn?.(submittedSessionKey)
+    const requestedFollowUpMode = host.hasPendingInitialTurn?.(submittedSessionKey)
       ? "queue"
       : inlineEdit
         ? (inlineEdit.source.queueMode ?? "queue")
         : (opts.followUpMode ??
           host.chatFollowUpMode ??
           normalizeChatFollowUpModeOverride(host.settings?.chatFollowUpMode));
+    const followUpMode =
+      requestedFollowUpMode === "queue" && !host.hasPendingInitialTurn?.(submittedSessionKey)
+        ? "followup"
+        : requestedFollowUpMode;
     const allowFollowUpDuringRun =
       !intent &&
       followUpMode !== "queue" &&

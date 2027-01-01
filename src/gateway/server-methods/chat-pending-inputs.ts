@@ -224,7 +224,11 @@ export async function readChatPendingInputs(
           getRpcSourceForGateway(item.runId, options.resolveGatewayContext, chat);
         if (source) {
           display.steerNow = readSessionControllerSteerNow(source.input);
+          if (source.input.paused) {
+            display.paused = true;
+          }
           if (isWaitingChatInput(source)) {
+            display.order = source.input.sequence;
             display.steerOutcome = source.input.steerOutcome;
             if (isSessionControllerInputBehindStuckRun(source.input)) {
               display.stuck = true;

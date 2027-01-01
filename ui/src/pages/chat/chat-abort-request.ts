@@ -36,14 +36,14 @@ export type PendingChatAbort = ChatAbortIntentBase & {
 export type ChatAbortIntent = PendingChatAbort | (ChatAbortIntentBase & { runId: null });
 
 export type ChatAbortRequestResult =
-  | { ok: true; refreshHistory: boolean; stopped: boolean }
+  | { ok: true; refreshHistory: boolean; stopped: boolean; queueNotPaused?: true }
   | { ok: false; error: unknown; errorKind?: "state_contention" };
 
 export async function requestChatAbort(
   client: GatewayBrowserClient,
   intent: { sessionKey: string; agentId?: string; userInitiated?: true } & (
     | { runId: string; sessionAbortable?: boolean; discardPendingInput?: true }
-    | { runId: null }
+    | { runId: null; pauseQueued?: boolean }
   ),
 ): Promise<ChatAbortRequestResult> {
   try {
@@ -58,7 +58,9 @@ export async function requestChatAbort(
               runId: intent.runId,
               ...(intent.discardPendingInput ? { discardPendingInput: true } : {}),
             }
-          : {}),
+          : intent.pauseQueued
+            ? { pauseQueued: true }
+            : {}),
       }),
     );
     return {
@@ -68,6 +70,7 @@ export async function requestChatAbort(
         response?.status === "no-active-run" ||
         (sessionAbort && response?.abortedRunId === null),
       stopped: response?.aborted !== false && response?.status !== "no-active-run",
+      ...(response?.queuePaused === false ? { queueNotPaused: true as const } : {}),
     };
   } catch (err) {
     return {

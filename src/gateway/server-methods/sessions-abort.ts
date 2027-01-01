@@ -505,7 +505,7 @@ export const sessionAbortHandlers: GatewayRequestHandlers = {
     let pausePersistence: Promise<unknown> | undefined;
     const pauseQueued =
       p.pauseQueued && loadedSession
-        ? (queued: readonly SessionControllerInput[], profileId?: string) => {
+        ? (queued: readonly SessionControllerInput[], senders?: readonly string[]) => {
             const queuePausedAt = Date.now();
             const held = queued.filter((input) => !input.paused);
             for (const input of held) {
@@ -518,8 +518,13 @@ export const sessionAbortHandlers: GatewayRequestHandlers = {
                 storePath: loadedSession.storePath,
               },
               ({ queuePausedFor }) =>
-                profileId
-                  ? { queuePausedFor: { ...queuePausedFor, [profileId]: queuePausedAt } }
+                senders
+                  ? {
+                      queuePausedFor: {
+                        ...queuePausedFor,
+                        ...Object.fromEntries(senders.map((sender) => [sender, queuePausedAt])),
+                      },
+                    }
                   : { queuePausedAt },
               { preserveActivity: true, ...sessionEntryCommitGuardOptions(assertAbortCurrent) },
             );

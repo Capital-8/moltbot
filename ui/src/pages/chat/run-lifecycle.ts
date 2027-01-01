@@ -25,6 +25,7 @@ import { isAssistantHeartbeatAckForDisplay } from "../../lib/chat/heartbeat-disp
 import { readChatThreadMessageIdentity } from "../../lib/chat/history-message-identity.ts";
 import { isRealUserInput } from "../../lib/chat/message-normalizer.ts";
 import { isHiddenAssistantStreamText } from "../../lib/chat/message-visibility.ts";
+import { isGatewayCapabilityAdvertised } from "../../lib/gateway-methods.ts";
 import { isSessionAwaitingResult, isSessionRunStateActive } from "../../lib/session-run-state.ts";
 import type { SessionCapability, SessionRunTerminal } from "../../lib/sessions/index.ts";
 import { scopedAgentParamsForSession } from "../../lib/sessions/navigation.ts";
@@ -175,6 +176,7 @@ type ReconcileOptions = {
 };
 
 type ChatAbortRunState = ChatAbortTargetState & {
+  chatPendingInputs?: import("./chat-pending-inputs.types.ts").ChatPendingInputView;
   client: GatewayBrowserClient | null;
   connected: boolean;
   lastError?: string | null;
@@ -395,12 +397,31 @@ async function abortChatRun(
     return false;
   }
   const captured = intent ?? currentChatAbortIntent(state, client);
-  const target = scope ? { ...captured, runId: null } : captured;
+  const target = scope
+    ? {
+        ...captured,
+        runId: null,
+        pauseQueued: isGatewayCapabilityAdvertised(state, "session-queue-control") === true,
+      }
+    : captured;
   const onSettled = beginTalkStop?.(target.runId);
   const stopTiming = intent === undefined ? beginControlUiInteraction("stop") : null;
+  const hadWaiting = Boolean(state.chatPendingInputs?.queuedCount);
   const result = await requestChatAbort(client, { ...target, userInitiated: true });
   onSettled?.(target.runId, result);
-  return settleChatAbortResponse(state, captured, result, stopTiming);
+  const settled = await settleChatAbortResponse(state, captured, result, stopTiming);
+  const open = resolveUiConversationIdentity(state, state.sessionKey);
+  if (
+    result.ok &&
+    result.queueNotPaused &&
+    hadWaiting &&
+    state.client === client &&
+    open.sessionKey === captured.conversation.sessionKey &&
+    open.agentId === captured.conversation.agentId
+  ) {
+    setChatError(state, t("chat.queue.notPaused"));
+  }
+  return settled;
 }
 
 export async function replayPendingChatAbort(host: ChatAbortHost): Promise<boolean> {

@@ -9,6 +9,7 @@ import { registerChatQueueBlockedEnglish } from "../../../i18n/locales/en-chat-q
 import {
   chatQueueMovableSegments,
   isMovableChatQueueItem,
+  isMovableGatewayQueueItem,
   isFollowUpQueueMode,
 } from "../../../lib/chat/chat-queue-order.ts";
 import type {
@@ -206,7 +207,7 @@ function mountQueueEditInput(
 
 export function renderChatQueueSolid(props: ChatQueueProps) {
   const visibleQueue = createMemo(() => {
-    const items = (props.displayQueue ?? props.queue).filter(
+    const items: ChatQueueDisplayItem[] = (props.displayQueue ?? props.queue).filter(
       (item) =>
         !shouldRenderQueuedSendInThread(item) &&
         (item.waitingForInjection ||
@@ -225,18 +226,27 @@ export function renderChatQueueSolid(props: ChatQueueProps) {
   const reorder = createMemo<ChatQueueReorder>(() => {
     const visibleIds = new Set(visibleQueue().map((item) => item.id));
     return {
-      segments: chatQueueMovableSegments(
-        props.queue,
-        (item) =>
-          visibleIds.has(item.id) &&
-          isMovableChatQueueItem(item) &&
-          item.id !== props.queuedEdit?.editingId,
-      ).map((rows) => rows.map((row) => row.id)),
-      offered: visibleQueue().filter(isMovableChatQueueItem).length > 1,
+      segments: [
+        ...chatQueueMovableSegments(
+          visibleQueue().filter((item) => item.serverQueued),
+          isMovableGatewayQueueItem,
+        ),
+        ...chatQueueMovableSegments(
+          props.queue,
+          (item) =>
+            visibleIds.has(item.id) &&
+            isMovableChatQueueItem(item) &&
+            item.id !== props.queuedEdit?.editingId,
+        ),
+      ].map((rows) => rows.map((row) => row.id)),
+      offered:
+        visibleQueue().filter(
+          (item) => isMovableChatQueueItem(item) || isMovableGatewayQueueItem(item),
+        ).length > 1,
     };
   });
   const pausedCount = createMemo(
-    () => visibleQueue().filter((item) => props.pausedQueueIds?.has(item.id)).length,
+    () => visibleQueue().filter((item) => item.paused || props.pausedQueueIds?.has(item.id)).length,
   );
   const mixedPause = () => pausedCount() > 0 && pausedCount() < visibleQueue().length;
   const globalState = createMemo(() => {
@@ -397,7 +407,8 @@ function ChatQueueItem(rowProps: {
     const image = images()?.[0];
     return image ? getChatAttachmentPreviewUrl(image) : null;
   });
-  const paused = () => rowProps.controls.pausedQueueIds?.has(item().id) === true;
+  const paused = () =>
+    item().paused === true || rowProps.controls.pausedQueueIds?.has(item().id) === true;
   const failed = () => item().sendState === "failed" || item().sendState === "held";
   const reconnecting = () =>
     !item().serverQueued &&
@@ -427,7 +438,7 @@ function ChatQueueItem(rowProps: {
       return t("chat.queue.states.waitingForBackground");
     }
     if (item().serverQueued) {
-      return t("chat.queue.states.followup");
+      return paused() ? null : t("chat.queue.states.followup");
     }
     const queueItem: ChatQueueItem = item();
     const offline: boolean = !item().serverQueued && rowProps.controls.offline === true;
@@ -480,7 +491,10 @@ function ChatQueueItem(rowProps: {
   const showsHandle = () => Boolean(move()) && reorder().offered;
   const canMove = () => showsHandle() && moveIndex() >= 0 && segment().length > 1;
   const editable = () =>
-    Boolean(edit()?.onEdit) && isMovableChatQueueItem(item()) && !item().localCommandName;
+    Boolean(edit()?.onEdit) &&
+    (isMovableGatewayQueueItem(item())
+      ? item().editable === true
+      : isMovableChatQueueItem(item()) && !item().localCommandName);
   const canEdit = () => editable() && !edit()?.editingId;
   const text = () =>
     item().text.trim() ||

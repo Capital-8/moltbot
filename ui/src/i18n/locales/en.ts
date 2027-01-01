@@ -1729,6 +1729,7 @@ const startupEnglish = {
     queue: {
       admissionUnverified:
         "Couldn’t confirm whether this message was saved. Reload and review saved messages before trying again.",
+      notPaused: "Stopped. The waiting messages couldn’t be paused and will still run.",
     },
     goals: {},
     asyncQuestions: {},
