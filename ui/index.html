@@ -861,24 +861,20 @@
 
       @media (min-width: 641px) {
         :is(
-          html[data-openclaw-boot-route="cron"] #openclaw-boot-shell,
-          .connect-splash[data-route="cron"],
-          .content--cron .lazy-view-state--route
-        ) {
-          & .connect-splash__main {
-            box-sizing: border-box;
-            padding: 16px 20px 0;
+            html[data-openclaw-boot-route="cron"] #openclaw-boot-shell,
+            .connect-splash[data-route="cron"],
+            .content--cron .lazy-view-state--route
+          )
+          .loading-skeleton__header {
+          box-sizing: border-box;
+          width: min(100%, 800px);
+          height: 86px;
+          margin-inline: auto;
+          padding-inline: 36px;
+          justify-content: flex-start;
 
-            @media (max-width: 900px) {
-              padding-top: 74px;
-            }
-          }
-
-          & .loading-skeleton__header {
-            width: min(100% - 32px, 728px);
-            height: 54px;
-            margin-inline: auto;
-            justify-content: flex-start;
+          @media (max-width: 900px) {
+            height: 202px;
           }
         }
       }

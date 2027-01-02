@@ -499,6 +499,10 @@ div.shell.shell--onboarding {
   margin-block-start: -16px;
 }
 
+.content--cron .lazy-view-state--route {
+  margin: calc(-16px - var(--shell-topbar-height)) -20px 0;
+}
+
 .shell--settings.shell--navigation-rail {
   .settings-sidebar {
     flex: 0 0 calc(100% - var(--shell-nav-rail-width));

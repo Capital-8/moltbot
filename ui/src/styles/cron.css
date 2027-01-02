@@ -168,9 +168,9 @@
 }
 
 .cron-pending-title {
-  width: min(144px, 100%);
+  width: 144px;
   height: 20px;
-  margin-block: 5px;
+  margin: 5px 0;
 }
 
 .cron-detail-header {
