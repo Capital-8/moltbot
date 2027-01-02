@@ -65,6 +65,11 @@ openclaw-profile-page [id^="settings-profile-"] {
   overflow-wrap: anywhere;
 }
 
+.profile-hero-space {
+  font-size: var(--control-ui-text-xs);
+  height: calc(2 * var(--space-5) + var(--space-2) + 2 * var(--space-1) + 72px + 26px + 1lh + 8px);
+}
+
 .profile-hero {
   display: flex;
   flex-direction: column;

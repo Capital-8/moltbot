@@ -38,14 +38,18 @@ it("reveals identity and following settings before preferences finish, then enab
     name: "Ada",
   });
   harness.emitHello(gatewayHelloForMethods([], ["operator.write"]));
-  harness.emitSnapshot({ selfUser: undefined });
+  harness.emitSnapshot({ phase: "connecting", selfUser: undefined });
   const page = mountProfilePage(harness.context);
+  const refresh = page.querySelector<HTMLButtonElement>(".profile-refresh");
+  expect(refresh?.disabled).toBe(true);
+  harness.emitSnapshot({ phase: "connected" });
   const input = () => page.querySelector<HTMLInputElement>(".identity-name-control input");
   const personalInstructions = page.querySelector("openclaw-personal-instructions");
   try {
     await waitForSolid(() => {
       expect(request).not.toHaveBeenCalledWith("users.self", {});
       expect(page.querySelector(".profile-hero")).toBeNull();
+      expect(page.querySelector(".profile-hero-space")).not.toBeNull();
       expect(page.querySelector("#settings-profile-access")).not.toBeNull();
       expect(page.querySelector(".settings-loading-skeleton")).not.toBeNull();
       expect(personalInstructions).not.toBeNull();
@@ -56,6 +60,7 @@ it("reveals identity and following settings before preferences finish, then enab
     await waitForSolid(() => {
       expect(request).toHaveBeenCalledWith("users.self", {});
       expect(page.querySelector(".profile-hero__name")?.textContent).toBe("Ada");
+      expect(page.querySelector(".profile-refresh")).toBe(refresh);
       expect(page.querySelector("#settings-profile-access")).toBeNull();
       expect(page.querySelector("openclaw-model-accounts")).toBeNull();
       expect(page.querySelector('[id="profile.usageStatistics"]')).toBeNull();

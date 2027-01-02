@@ -527,7 +527,7 @@ export function ProfilePage(route: { routeData?: string | null }) {
           </>
         }
         actions={
-          <Show when={view().connected}>
+          <Show when={view().connected || view().connecting}>
             <RefreshButton
               class="profile-refresh"
               label={view().identityLoading ? t("common.refreshing") : t("common.refresh")}
@@ -554,7 +554,10 @@ export function ProfilePage(route: { routeData?: string | null }) {
               </SettingsGroup>
             }
           >
-            <Show when={view().selfUser || !initialIdentityPending()}>
+            <Show
+              when={view().selfUser || !initialIdentityPending()}
+              fallback={<div class="profile-hero-space" aria-hidden="true" />}
+            >
               <ProfileHero
                 row={agent()}
                 user={view().selfUser}
