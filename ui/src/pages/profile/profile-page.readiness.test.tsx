@@ -56,7 +56,11 @@ it("reveals identity and following settings before preferences finish, then enab
       expect(page.querySelector("openclaw-model-accounts")).toBeNull();
       expect(page.querySelector('[id="profile.usageStatistics"]')).toBeNull();
     });
-    harness.emitSnapshot({ selfProfileFailed: true });
+    harness.emitSnapshot({ selfProfileRetrying: true });
+    await waitForSolid(() =>
+      expect(page.querySelector("#settings-profile-access button")).not.toBeNull(),
+    );
+    harness.emitSnapshot({ selfProfileRetrying: false, selfProfileFailed: true });
     await waitForSolid(() => expect(page.querySelector("#settings-profile-access")).not.toBeNull());
     harness.emitSnapshot({
       selfProfileFailed: false,

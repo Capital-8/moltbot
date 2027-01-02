@@ -208,6 +208,16 @@ export function ProfilePage(route: { routeData?: string | null }) {
   const initialIdentityPending = () =>
     view().ownProfile === null &&
     (view().identityLoading || (view().connected && !view().identityReady));
+  const showAccess = () => {
+    const { selfProfileFailed, selfProfileRetrying } = view().context.gateway.snapshot;
+    return (
+      hasPresentation() &&
+      (route.routeData === "settings-profile-access" ||
+        !initialIdentityPending() ||
+        (!view().selfUser &&
+          (!view().canRead || selfProfileFailed !== false || selfProfileRetrying)))
+    );
+  };
   createScrollPosition(
     () => {
       const id = route.routeData;
@@ -219,7 +229,11 @@ export function ProfilePage(route: { routeData?: string | null }) {
           identity: [id],
           block: "start",
           target: () => {
-            if (!hasPresentation() || initialIdentityPending()) {
+            if (
+              id === "settings-profile-access"
+                ? !showAccess()
+                : !hasPresentation() || initialIdentityPending()
+            ) {
               return null;
             }
             const section = host.ownerDocument.getElementById(id);
@@ -627,16 +641,7 @@ export function ProfilePage(route: { routeData?: string | null }) {
             />
           </Show>
           {}
-          <Show
-            when={
-              hasPresentation() &&
-              (!initialIdentityPending() ||
-                (!view().selfUser &&
-                  (!view().canRead ||
-                    view().context.gateway.snapshot.selfProfileFailed !== false ||
-                    route.routeData === "settings-profile-access")))
-            }
-          >
+          <Show when={showAccess()}>
             <div id="settings-profile-access">
               <SettingsSection title={t("profilePage.access.title")}>
                 <SettingsRow
