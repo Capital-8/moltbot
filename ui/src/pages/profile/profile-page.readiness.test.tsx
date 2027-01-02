@@ -38,11 +38,17 @@ it("reveals identity and following settings before preferences finish, then enab
     name: "Ada",
   });
   harness.emitHello(gatewayHelloForMethods([], ["operator.write"]));
-  harness.emitSnapshot({ phase: "connecting", selfUser: undefined });
+  harness.emitSnapshot({ phase: "connecting", selfUser: undefined, offlineStable: false });
   const page = mountProfilePage(harness.context);
   const refresh = page.querySelector<HTMLButtonElement>(".profile-refresh");
   expect(refresh?.disabled).toBe(true);
-  harness.emitSnapshot({ phase: "connected", selfProfileFailed: false });
+  const placeholder = page.querySelector(".profile-hero-space");
+  expect(placeholder).not.toBeNull();
+  expect(page.textContent).not.toContain("Your access will appear");
+  harness.emitSnapshot({ offlineStable: true });
+  await waitForSolid(() => expect(page.textContent).toContain("Your access will appear"));
+  expect(page.querySelector(".profile-hero-space")).toBe(placeholder);
+  harness.emitSnapshot({ phase: "connected", selfProfileFailed: false, offlineStable: false });
   const input = () => page.querySelector<HTMLInputElement>(".identity-name-control input");
   const personalInstructions = page.querySelector("openclaw-personal-instructions");
   try {

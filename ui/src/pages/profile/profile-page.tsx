@@ -205,9 +205,12 @@ export function ProfilePage(route: { routeData?: string | null }) {
   const connected = () => view().connected && view().client !== null;
   const hasPresentation = () =>
     connected() || view().connectionScopes !== null || view().selfUser !== null;
+  const waitingForConnection = () => view().connecting && !hasPresentation();
   const initialIdentityPending = () =>
     view().ownProfile === null &&
-    (view().identityLoading || (view().connected && !view().identityReady));
+    (waitingForConnection() ||
+      view().identityLoading ||
+      (view().connected && !view().identityReady));
   const showAccess = () => {
     const { selfProfileFailed, selfProfileRetrying } = view().context.gateway.snapshot;
     return (
@@ -555,16 +558,10 @@ export function ProfilePage(route: { routeData?: string | null }) {
       <SettingsWorkspace>
         <SettingsPage>
           <Show
-            when={hasPresentation()}
+            when={hasPresentation() || view().connecting}
             fallback={
               <SettingsGroup>
-                {view().connecting ? (
-                  <div role="status">
-                    <SettingsEmpty message={t("profilePage.access.connecting")} />
-                  </div>
-                ) : (
-                  <SettingsEmpty message={t("profilePage.offline")} />
-                )}
+                <SettingsEmpty message={t("profilePage.offline")} />
               </SettingsGroup>
             }
           >
@@ -608,6 +605,19 @@ export function ProfilePage(route: { routeData?: string | null }) {
                 <IdentityContent pending={view().identityLoading} />
               </Errored>
             </Show>
+          </Show>
+          <Show
+            when={
+              waitingForConnection() &&
+              (view().context.gateway.snapshot.offlineStable ||
+                view().context.gateway.snapshot.lastError)
+            }
+          >
+            <SettingsGroup>
+              <div role="status">
+                <SettingsEmpty message={t("profilePage.access.connecting")} />
+              </div>
+            </SettingsGroup>
           </Show>
           <PersonalInstructions
             hidden={
