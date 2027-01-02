@@ -132,6 +132,7 @@ describe("person usage", () => {
       personId: "profile-priya",
       dates,
       gateway,
+      publicationMinGapMs: 0,
     });
     try {
       await vi.waitFor(() => {
@@ -223,6 +224,7 @@ describe("person usage", () => {
       personId: "profile-priya",
       dates,
       gateway,
+      publicationMinGapMs: 0,
     });
     try {
       await vi.waitFor(() => {

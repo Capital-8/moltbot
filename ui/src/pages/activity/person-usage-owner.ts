@@ -8,6 +8,7 @@ import { findPersonUsage, type PersonUsageReport } from "./person-usage.ts";
 
 const INCOMPLETE_POLL_LIMIT = 3;
 const INCOMPLETE_POLL_BASE_MS = 5_000;
+const PUBLICATION_REFRESH_MIN_GAP_MS = 1_500;
 
 export type PersonUsageSnapshot =
   | { status: "loading" }
@@ -26,8 +27,15 @@ export function createPersonUsageOwner(params: {
   personId: string;
   dates: readonly string[];
   gateway: Pick<ApplicationGatewayStore, "snapshot" | "subscribe">;
+  publicationMinGapMs?: number;
 }): PersonUsageOwner {
-  const { client, personId, dates, gateway } = params;
+  const {
+    client,
+    personId,
+    dates,
+    gateway,
+    publicationMinGapMs = PUBLICATION_REFRESH_MIN_GAP_MS,
+  } = params;
   const listeners = new Set<() => void>();
   let state: PersonUsageSnapshot = { status: "loading" };
   let disposed = false;
@@ -35,6 +43,8 @@ export function createPersonUsageOwner(params: {
   let requestToken = 0;
   let pollAttempts = 0;
   let pollTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  let publicationTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  let lastPublicationLoadAt = 0;
   let deferredRefresh = false;
   let awaitingCreator = false;
   let triedOverviewFallback = false;
@@ -56,9 +66,41 @@ export function createPersonUsageOwner(params: {
       globalThis.clearTimeout(pollTimer);
       pollTimer = undefined;
     }
+    if (publicationTimer !== undefined) {
+      globalThis.clearTimeout(publicationTimer);
+      publicationTimer = undefined;
+    }
   };
 
   const isVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
+
+  const schedulePublicationRefresh = () => {
+    if (disposed || inFlight || !isVisible()) {
+      deferredRefresh = true;
+      return;
+    }
+    const elapsed = lastPublicationLoadAt > 0 ? Date.now() - lastPublicationLoadAt : Infinity;
+    if (elapsed >= publicationMinGapMs) {
+      lastPublicationLoadAt = Date.now();
+      void load();
+      return;
+    }
+    if (publicationTimer !== undefined) {
+      return;
+    }
+    publicationTimer = globalThis.setTimeout(() => {
+      publicationTimer = undefined;
+      if (disposed || inFlight) {
+        return;
+      }
+      if (!isVisible()) {
+        deferredRefresh = true;
+        return;
+      }
+      lastPublicationLoadAt = Date.now();
+      void load();
+    }, publicationMinGapMs - elapsed);
+  };
 
   const needsRefresh = () =>
     (state.status === "ready" && state.report.incomplete) || awaitingCreator;
@@ -143,9 +185,7 @@ export function createPersonUsageOwner(params: {
       inFlight = false;
       if (!parsed) {
         if (deferredRefresh) {
-          if (isVisible()) {
-            void load();
-          }
+          schedulePublicationRefresh();
           return;
         }
         awaitingCreator = false;
@@ -159,6 +199,13 @@ export function createPersonUsageOwner(params: {
       }
       if (!parsed.incomplete) {
         pollAttempts = 0;
+        if (deferredRefresh) {
+          awaitingCreator = false;
+          state = { status: "ready", report: parsed, updating: true };
+          notify();
+          schedulePublicationRefresh();
+          return;
+        }
         deferredRefresh = false;
         awaitingCreator = false;
         state = { status: "ready", report: parsed, updating: false };
@@ -193,9 +240,7 @@ export function createPersonUsageOwner(params: {
         notify();
       }
       if (deferredRefresh) {
-        if (isVisible()) {
-          void load();
-        }
+        schedulePublicationRefresh();
       } else if (canContinue) {
         schedulePoll();
       }
@@ -205,9 +250,7 @@ export function createPersonUsageOwner(params: {
       }
       inFlight = false;
       if (deferredRefresh) {
-        if (isVisible()) {
-          void load();
-        }
+        schedulePublicationRefresh();
         return;
       }
       awaitingCreator = false;
@@ -250,18 +293,15 @@ export function createPersonUsageOwner(params: {
         state = { status: "loading" };
         notify();
       }
-      if (inFlight || !isVisible()) {
-        deferredRefresh = true;
-      } else {
-        void load();
-      }
+      schedulePublicationRefresh();
     } else if (failed) {
       clearTimer();
       deferredRefresh = false;
       if (awaitingCreator) {
-        awaitingCreator = false;
-        state = { status: "error" };
-        notify();
+        if (state.status !== "error") {
+          state = { status: "error" };
+          notify();
+        }
       } else if (state.status === "ready" && state.updating) {
         state = { status: "ready", report: state.report, updating: false };
         notify();
@@ -276,9 +316,7 @@ export function createPersonUsageOwner(params: {
           if (disposed || !isVisible() || !deferredRefresh || inFlight) {
             return;
           }
-          if (needsRefresh()) {
-            void load();
-          }
+          schedulePublicationRefresh();
         });
 
   void load();
