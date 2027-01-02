@@ -857,6 +857,20 @@
           padding-inline: 24px;
           justify-content: flex-start;
         }
+
+        :is(
+            html[data-openclaw-boot-route="cron"] #openclaw-boot-shell,
+            .connect-splash[data-route="cron"],
+            .content--cron .lazy-view-state--route
+          )
+          .loading-skeleton__header {
+          box-sizing: border-box;
+          width: min(100%, 760px);
+          height: 86px;
+          margin-inline: auto;
+          padding-inline: 16px;
+          justify-content: flex-start;
+        }
       }
 
       :is(
