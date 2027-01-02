@@ -494,7 +494,7 @@ div.shell.shell--onboarding {
 }
 
 .shell:not(.shell--mobile-nav, .shell--settings)
-  .content:not(.content--chat)
+  .content:not(.content--chat, .content--cron)
   .lazy-view-state--route {
   margin-block-start: -16px;
 }
