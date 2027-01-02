@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SessionsUsageResult } from "../../../../src/shared/usage-types.js";
+import type { GatewayBrowserClient } from "../../api/gateway.ts";
+import type { ApplicationGatewaySnapshot } from "../../app/context.ts";
+import { createPersonUsageOwner } from "./person-usage-owner.ts";
 import { findPersonUsage, periodDates, projectPersonUsage, usageCurve } from "./person-usage.ts";
 
 type Creator = NonNullable<SessionsUsageResult["aggregates"]["byCreator"]>[number];
@@ -42,8 +45,14 @@ describe("person usage", () => {
       endDate: dates.at(-1),
       aggregates: { byCreator: [creator([], [], "profile-maya"), priya] },
     } as unknown as SessionsUsageResult;
-    expect(findPersonUsage(result, "profile-priya", dates)?.creator).toBe(priya);
-    expect(findPersonUsage(result, "profile-jonas", dates)).toEqual({ creator: undefined });
+    expect(findPersonUsage(result, "profile-priya", dates)).toEqual({
+      creator: priya,
+      incomplete: false,
+    });
+    expect(findPersonUsage(result, "profile-jonas", dates)).toEqual({
+      creator: undefined,
+      incomplete: false,
+    });
     expect(
       findPersonUsage({ ...result, endDate: "2026-12-09" }, "profile-priya", dates),
     ).toBeNull();
@@ -58,12 +67,197 @@ describe("person usage", () => {
       findPersonUsage(
         {
           ...result,
-          cacheStatus: { status: "refreshing", cachedFiles: 0, staleFiles: 1, pendingFiles: 1 },
+          cacheStatus: { status: "refreshing", cachedFiles: 1, staleFiles: 0, pendingFiles: 1 },
         },
-        "profile-jonas",
+        "profile-priya",
         dates,
       ),
-    ).toBeNull();
+    ).toEqual({ creator: priya, incomplete: true });
+    expect(
+      findPersonUsage(
+        {
+          ...result,
+          partial: { reason: "summarizing", message: "Still summarizing" },
+        },
+        "profile-priya",
+        dates,
+      ),
+    ).toEqual({ creator: priya, incomplete: true });
+  });
+
+  it("shows partial usage immediately, completes on usage publication, and keeps partial data on refresh failure", async () => {
+    const partialCreator = creator([["2026-12-09", 400]], [[["2026-12-09"], 2]]);
+    const completeCreator = creator([["2026-12-09", 900]], [[["2026-12-09"], 4]]);
+    let snapshot: ApplicationGatewaySnapshot = {
+      usagePublications: undefined,
+    } as unknown as ApplicationGatewaySnapshot;
+    const listeners = new Set<(next: ApplicationGatewaySnapshot) => void>();
+    const gateway = {
+      get snapshot() {
+        return snapshot;
+      },
+      subscribe(listener: (next: ApplicationGatewaySnapshot) => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const responses: Array<() => Promise<unknown>> = [
+      async () => ({
+        startDate: dates[0],
+        endDate: dates.at(-1),
+        aggregates: { byCreator: [partialCreator] },
+        cacheStatus: { status: "refreshing", cachedFiles: 2, pendingFiles: 1, staleFiles: 0 },
+      }),
+      async () => {
+        throw new Error("timeout");
+      },
+      async () => ({
+        startDate: dates[0],
+        endDate: dates.at(-1),
+        aggregates: { byCreator: [completeCreator] },
+        cacheStatus: { status: "fresh", cachedFiles: 3, pendingFiles: 0, staleFiles: 0 },
+      }),
+    ];
+    const request = vi.fn(() => responses.shift()!());
+    const owner = createPersonUsageOwner({
+      client: { request } as unknown as GatewayBrowserClient,
+      personId: "profile-priya",
+      dates,
+      gateway,
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(owner.read()).toEqual({
+          status: "ready",
+          report: { creator: partialCreator, incomplete: true },
+          updating: true,
+        });
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+
+      snapshot = {
+        usagePublications: { main: { usageUpdatedAt: 100, committedAt: 100 } },
+      } as unknown as ApplicationGatewaySnapshot;
+      listeners.forEach((listener) => listener(snapshot));
+      await vi.waitFor(() => {
+        expect(owner.read()).toEqual({
+          status: "ready",
+          report: { creator: partialCreator, incomplete: true },
+          updating: false,
+        });
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+
+      snapshot = {
+        usagePublications: { main: { usageUpdatedAt: 200, committedAt: 200 } },
+      } as unknown as ApplicationGatewaySnapshot;
+      listeners.forEach((listener) => listener(snapshot));
+      await vi.waitFor(() => {
+        expect(owner.read()).toEqual({
+          status: "ready",
+          report: { creator: completeCreator, incomplete: false },
+          updating: false,
+        });
+      });
+      expect(request).toHaveBeenCalledTimes(3);
+    } finally {
+      owner.dispose();
+    }
+  });
+
+  it("keeps refreshing when incomplete responses omit the creator and preserves prior partial data", async () => {
+    const partialCreator = creator([["2026-12-09", 400]], [[["2026-12-09"], 2]]);
+    let snapshot: ApplicationGatewaySnapshot = {
+      usagePublications: undefined,
+    } as unknown as ApplicationGatewaySnapshot;
+    const listeners = new Set<(next: ApplicationGatewaySnapshot) => void>();
+    const gateway = {
+      get snapshot() {
+        return snapshot;
+      },
+      subscribe(listener: (next: ApplicationGatewaySnapshot) => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const emptyIncomplete = () =>
+      Promise.resolve({
+        startDate: dates[0],
+        endDate: dates.at(-1),
+        aggregates: { byCreator: [] },
+        cacheStatus: { status: "refreshing", cachedFiles: 1, pendingFiles: 2, staleFiles: 0 },
+      });
+    const responses: Array<() => Promise<unknown>> = [
+      emptyIncomplete,
+      emptyIncomplete,
+      () =>
+        Promise.resolve({
+          startDate: dates[0],
+          endDate: dates.at(-1),
+          aggregates: { byCreator: [partialCreator] },
+          cacheStatus: { status: "refreshing", cachedFiles: 2, pendingFiles: 1, staleFiles: 0 },
+        }),
+      emptyIncomplete,
+      () =>
+        Promise.resolve({
+          startDate: dates[0],
+          endDate: dates.at(-1),
+          aggregates: { byCreator: [] },
+          cacheStatus: { status: "fresh", cachedFiles: 3, pendingFiles: 0, staleFiles: 0 },
+        }),
+    ];
+    const request = vi.fn(() => responses.shift()!());
+    const owner = createPersonUsageOwner({
+      client: { request } as unknown as GatewayBrowserClient,
+      personId: "profile-priya",
+      dates,
+      gateway,
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(request).toHaveBeenCalledTimes(2);
+      });
+      expect(owner.read()).toEqual({ status: "loading" });
+
+      snapshot = {
+        usagePublications: { main: { usageUpdatedAt: 100, committedAt: 100 } },
+      } as unknown as ApplicationGatewaySnapshot;
+      listeners.forEach((listener) => listener(snapshot));
+      await vi.waitFor(() => {
+        expect(owner.read()).toEqual({
+          status: "ready",
+          report: { creator: partialCreator, incomplete: true },
+          updating: true,
+        });
+      });
+
+      snapshot = {
+        usagePublications: { main: { usageUpdatedAt: 200, committedAt: 200 } },
+      } as unknown as ApplicationGatewaySnapshot;
+      listeners.forEach((listener) => listener(snapshot));
+      await vi.waitFor(() => {
+        expect(request).toHaveBeenCalledTimes(4);
+      });
+      expect(owner.read()).toEqual({
+        status: "ready",
+        report: { creator: partialCreator, incomplete: true },
+        updating: true,
+      });
+
+      snapshot = {
+        usagePublications: { main: { usageUpdatedAt: 300, committedAt: 300 } },
+      } as unknown as ApplicationGatewaySnapshot;
+      listeners.forEach((listener) => listener(snapshot));
+      await vi.waitFor(() => {
+        expect(owner.read()).toEqual({
+          status: "ready",
+          report: { creator: undefined, incomplete: false },
+          updating: false,
+        });
+      });
+    } finally {
+      owner.dispose();
+    }
   });
 
   it("sums the period, counts each session once, and keeps empty days on the baseline", () => {

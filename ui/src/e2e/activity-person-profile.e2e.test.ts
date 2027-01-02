@@ -1168,6 +1168,50 @@ suite.define(() => {
     ),
   );
 
+  it("shows partial usage immediately and completes automatically when usage finishes updating", () =>
+    suite.withPage(
+      { locale: "en-US", serviceWorkers: "block", viewport: { width: 1280, height: 900 } },
+      async ({ page }) => {
+        const gateway = await openProfile(page, null, "dark");
+        const data = fixture(Date.now());
+        await gateway.setMethodResponse("sessions.usage", {
+          ...data.usage,
+          cacheStatus: { status: "refreshing", cachedFiles: 4615, pendingFiles: 3, staleFiles: 0 },
+          partial: { reason: "summarizing", message: "Still summarizing usage." },
+        });
+        await page.locator(".activity-feed__people-trigger").click();
+        await page.locator(`[data-activity-person="${maya.id}"]`).click();
+        const profile = page.locator(".activity-profile");
+        await profile.locator(".activity-profile__curve-line").waitFor();
+        const summary = profile.locator(".activity-profile__usage-summary");
+        expect(await summary.textContent()).toContain("≥");
+        expect(await summary.locator(".activity-profile__usage-updating").textContent()).toBe(
+          "Updating…",
+        );
+        expect(await profile.locator(".activity-profile__usage-failed").count()).toBe(0);
+        const before = (await gateway.getRequests("sessions.usage")).length;
+        expect(before).toBe(1);
+        const searchTop = () =>
+          profile.getByRole("searchbox").evaluate((input) => input.getBoundingClientRect().top);
+        const topBefore = await searchTop();
+
+        await gateway.setMethodResponse("sessions.usage", {
+          ...data.usage,
+          cacheStatus: { status: "fresh", cachedFiles: 4618, pendingFiles: 0, staleFiles: 0 },
+        });
+        await gateway.emitGatewayEvent("chat.metadata.changed", {
+          agentId: "main",
+          usageUpdatedAt: Date.now() + 1000,
+        });
+        await gateway.waitForRequest("sessions.usage", { after: before });
+        await expect
+          .poll(() => profile.locator(".activity-profile__usage-updating").count())
+          .toBe(0);
+        expect(await summary.textContent()).not.toContain("≥");
+        expect(await searchTop()).toBe(topBefore);
+      },
+    ));
+
   async function resetWithPendingThumbnails(
     page: Page,
     gateway: Awaited<ReturnType<typeof openProfile>>,

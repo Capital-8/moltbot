@@ -898,6 +898,43 @@ openclaw-activity-page {
   font-weight: 500;
 }
 
+.activity-profile__usage-status {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.activity-profile__usage-status::before {
+  content: "·";
+  margin-inline: 6px;
+  opacity: 0.7;
+}
+
+.activity-profile__usage-spinner {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  margin-inline-end: 5px;
+  border: 1.5px solid currentcolor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: activity-profile-usage-spin 0.8s linear infinite;
+}
+
+@keyframes activity-profile-usage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-profile__usage-spinner {
+    animation: none;
+    border-top-color: currentcolor;
+    opacity: 0.55;
+  }
+}
+
 .activity-profile__plot {
   position: relative;
   height: var(--activity-profile-plot-height, 40px);

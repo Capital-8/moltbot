@@ -1,15 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import {
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  Loading,
-  onCleanup,
-  Repeat,
-  Show,
-} from "solid-js";
-import type { ActivityUsageResult } from "../../../../src/shared/usage-types.js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Repeat, Show } from "solid-js";
 import { hasOperatorAdminAccess } from "../../app/operator-access.ts";
 import { loadSettings, patchSettings } from "../../app/settings.ts";
 import { IpLocation } from "../../components/ip-location.tsx";
@@ -33,13 +23,13 @@ import { useApplication } from "../../lib/reactive/context.ts";
 import { getLocale, registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import { createLayoutMeasurement } from "../../lib/reactive/layout-measurement.ts";
 import { createMediaQuery } from "../../lib/reactive/platform.ts";
+import { projectOwner } from "../../lib/reactive/projection.ts";
 import { sharedProfileDirectoryProjection } from "../../lib/reactive/shared-application-projections.ts";
 import { readVisibleTime } from "../../lib/reactive/visible-clock.ts";
-import { buildSessionUsageDateParams, requestSessionUsage } from "../../lib/sessions/usage.ts";
 import { accessPageHref } from "../access/access-location.ts";
 import { roleName } from "../access/people-format.ts";
+import { createPersonUsageOwner } from "./person-usage-owner.ts";
 import {
-  findPersonUsage,
   PERSON_USAGE_REPORT_DAYS,
   periodDates,
   projectPersonUsage,
@@ -324,15 +314,23 @@ function axisLabels(dates: readonly string[], phone: boolean) {
   return labels;
 }
 
-function UsageSummary(props: { usage: PersonUsage; days: number; collapsed: boolean }) {
+function UsageSummary(props: {
+  usage: PersonUsage;
+  days: number;
+  collapsed: boolean;
+  incomplete: boolean;
+  updating: boolean;
+  onRetry: () => void;
+}) {
   const parts = createMemo(() => {
     getLocale();
+    const prefix = props.incomplete ? "≥" : "";
     const tokens = t("activity.profile.tokens", {
-      count: formatCompactTokenCount(props.usage.tokens),
+      count: `${prefix}${formatCompactTokenCount(props.usage.tokens)}`,
     });
     const sessions = t(
       props.usage.sessions === 1 ? "activity.profile.sessionOne" : "activity.profile.sessions",
-      { count: props.usage.sessions.toLocaleString(getLocale()) },
+      { count: `${prefix}${props.usage.sessions.toLocaleString(getLocale())}` },
     );
     const joined = props.collapsed ? props.usage.joinedDate : null;
     const text =
@@ -357,7 +355,39 @@ function UsageSummary(props: { usage: PersonUsage; days: number; collapsed: bool
     nodes.push(rest);
     return nodes;
   });
-  return <span class="activity-profile__usage-summary">{parts()}</span>;
+  return (
+    <span class="activity-profile__usage-summary">
+      {parts()}
+      <Show when={props.incomplete}>
+        <Show
+          when={props.updating}
+          fallback={
+            <>
+              <span class="activity-profile__usage-status" role="status" aria-live="polite">
+                {t("activity.profile.usagePartial")}
+              </span>
+              <button
+                type="button"
+                class="activity-feed__note-action"
+                onClick={() => props.onRetry()}
+              >
+                {t("common.retry")}
+              </button>
+            </>
+          }
+        >
+          <span
+            class="activity-profile__usage-status activity-profile__usage-updating"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="activity-profile__usage-spinner" aria-hidden="true" />
+            {t("activity.profile.usageUpdating")}
+          </span>
+        </Show>
+      </Show>
+    </span>
+  );
 }
 
 function UsageAxis(props: { usage: PersonUsage; phone: boolean }) {
@@ -562,60 +592,40 @@ export function PersonUsageBlock(props: {
   });
   // One report covers every period; switching periods only slices it.
   const reportDates = periodDates(PERSON_USAGE_REPORT_DAYS, Date.now());
-  const [attempt, setAttempt] = createSignal(0);
-  const report = createMemo(async () => {
+  const reader = createMemo(() => {
     const initialClient = client();
     const id = personId();
-    attempt();
     if (!initialClient || !id) {
       return undefined;
     }
-    let active = true;
-    onCleanup(() => {
-      active = false;
+    const owner = createPersonUsageOwner({
+      client: initialClient,
+      personId: id,
+      dates: reportDates,
+      gateway: context.gateway,
     });
-    try {
-      const creatorKey = JSON.stringify(["profile", id]);
-      const startDate = reportDates[0]!;
-      const endDate = reportDates.at(-1)!;
-      const result = await initialClient.request<ActivityUsageResult>("sessions.usage", {
-        projection: "activity",
-        creatorKey,
-        agentScope: "all",
-        groupBy: "instance",
-        startDate,
-        endDate,
-        ...buildSessionUsageDateParams("local"),
-      });
-      if (!active) {
-        return undefined;
-      }
-      const usage = findPersonUsage(result, id, reportDates);
-      if (usage) {
-        return usage;
-      }
-      const retry = await requestSessionUsage(
-        initialClient,
-        {
-          startDate,
-          endDate,
-          scope: "instance",
-          timeZone: "local",
-          creatorKey,
-        },
-        { projection: "overview", limit: 1 },
-      );
-      return findPersonUsage(retry, id, reportDates);
-    } catch {
-      return null;
-    }
+    const projection = projectOwner(owner, (current) => current.read());
+    onCleanup(() => {
+      projection.dispose();
+      owner.dispose();
+    });
+    return { owner, projection };
   });
+  const state = () => reader()?.projection.read();
   const days = () => timeFilterDays(props.time);
-  const failed = () => report() === null;
+  const failed = () => state()?.status === "error";
   const usage = createMemo(() => {
-    const result = report();
-    return result
-      ? projectPersonUsage(result.creator, reportDates.slice(-days()), profile()?.createdAt)
+    const current = state();
+    return current?.status === "ready"
+      ? {
+          usage: projectPersonUsage(
+            current.report.creator,
+            reportDates.slice(-days()),
+            profile()?.createdAt,
+          ),
+          incomplete: current.report.incomplete,
+          updating: current.updating,
+        }
       : undefined;
   });
   function toggle() {
@@ -675,36 +685,39 @@ export function PersonUsageBlock(props: {
             {t("activity.profile.usage")}
             <Icon name="chevronDown" />
           </button>
-          <Loading on={personId()} fallback={summaryPlaceholder()}>
-            <Show
-              when={usage()}
-              fallback={
-                <Show when={failed()} fallback={summaryPlaceholder()}>
-                  <span class="activity-profile__usage-summary activity-profile__usage-failed">
-                    <span>{t("activity.profile.usageUnavailable")}</span>
-                    <button
-                      type="button"
-                      class="activity-feed__note-action"
-                      onClick={() => setAttempt((count) => count + 1)}
-                    >
-                      {t("common.retry")}
-                    </button>
-                  </span>
-                </Show>
-              }
-            >
-              {(current) => (
-                <UsageSummary usage={current()} days={days()} collapsed={collapsed()} />
-              )}
-            </Show>
-          </Loading>
+          <Show
+            when={usage()}
+            fallback={
+              <Show when={failed()} fallback={summaryPlaceholder()}>
+                <span class="activity-profile__usage-summary activity-profile__usage-failed">
+                  <span>{t("activity.profile.usageUnavailable")}</span>
+                  <button
+                    type="button"
+                    class="activity-feed__note-action"
+                    onClick={() => reader()?.owner.retry()}
+                  >
+                    {t("common.retry")}
+                  </button>
+                </span>
+              </Show>
+            }
+          >
+            {(current) => (
+              <UsageSummary
+                usage={current().usage}
+                days={days()}
+                collapsed={collapsed()}
+                incomplete={current().incomplete}
+                updating={current().updating}
+                onRetry={() => reader()?.owner.retry()}
+              />
+            )}
+          </Show>
         </div>
         <Show when={!collapsed()}>
-          <Loading on={personId()} fallback={reserved(true)}>
-            <Show when={usage()} fallback={reserved(!failed())}>
-              {(current) => <UsagePlot usage={current()} phone={phone()} />}
-            </Show>
-          </Loading>
+          <Show when={usage()} fallback={reserved(!failed())}>
+            {(current) => <UsagePlot usage={current().usage} phone={phone()} />}
+          </Show>
         </Show>
       </section>
     </Show>

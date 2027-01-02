@@ -39,19 +39,18 @@ export function periodDates(days: number, now: number): string[] {
   );
 }
 
+export type PersonUsageReport = {
+  creator: CreatorUsage | undefined;
+  incomplete: boolean;
+};
+
 export function findPersonUsage(
   result: ActivityUsageResult,
   personId: string,
   dates: readonly string[],
-): { creator: CreatorUsage | undefined } | null {
+): PersonUsageReport | null {
   const creators = result.aggregates.byCreator;
-  if (
-    result.partial ||
-    (result.cacheStatus && result.cacheStatus.status !== "fresh") ||
-    result.startDate !== dates[0] ||
-    result.endDate !== dates.at(-1) ||
-    !creators
-  ) {
+  if (result.startDate !== dates[0] || result.endDate !== dates.at(-1) || !creators) {
     return null;
   }
   const creator = creators.find(
@@ -60,7 +59,10 @@ export function findPersonUsage(
   if (creator && (!creator.daily || !creator.sessionActivity)) {
     return null;
   }
-  return { creator };
+  const incomplete = Boolean(
+    result.partial || (result.cacheStatus && result.cacheStatus.status !== "fresh"),
+  );
+  return { creator, incomplete };
 }
 
 export function projectPersonUsage(
