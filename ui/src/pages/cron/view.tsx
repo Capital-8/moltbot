@@ -35,6 +35,7 @@ export function CronView(props: CronProps) {
     !(props.jobs.length > 0 && sidebarListsJobs());
   const initialRead = () =>
     !props.jobsLoaded &&
+    (props.connected || props.gateway?.snapshot.phase === "connecting") &&
     !props.activityOpen &&
     !props.listsJobs &&
     !props.connectionStatus &&
