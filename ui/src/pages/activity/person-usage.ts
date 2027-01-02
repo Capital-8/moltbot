@@ -18,6 +18,26 @@ export type PersonUsage = {
 /** The longest period the profile offers; one report serves every shorter period. */
 export const PERSON_USAGE_REPORT_DAYS = 90;
 
+/** Floors compact token counts so a `≥` lower-bound summary never overstates the real total. */
+export function formatLowerBoundTokenCount(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) {
+    return "0";
+  }
+  const value = Math.floor(tokens);
+  const trim = (scaled: number, suffix: string) =>
+    `${scaled.toFixed(1).replace(/\.0$/, "")}${suffix}`;
+  if (value >= 1_000_000_000) {
+    return trim(Math.floor(value / 100_000_000) / 10, "B");
+  }
+  if (value >= 1_000_000) {
+    return trim(Math.floor(value / 100_000) / 10, "M");
+  }
+  if (value >= 1_000) {
+    return trim(Math.floor(value / 100) / 10, "K");
+  }
+  return String(value);
+}
+
 function localDateKey(timestamp: number): string {
   const date = new Date(timestamp);
   const month = String(date.getMonth() + 1).padStart(2, "0");

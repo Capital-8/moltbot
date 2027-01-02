@@ -3,7 +3,13 @@ import type { SessionsUsageResult } from "../../../../src/shared/usage-types.js"
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { ApplicationGatewaySnapshot } from "../../app/context.ts";
 import { createPersonUsageOwner } from "./person-usage-owner.ts";
-import { findPersonUsage, periodDates, projectPersonUsage, usageCurve } from "./person-usage.ts";
+import {
+  findPersonUsage,
+  formatLowerBoundTokenCount,
+  periodDates,
+  projectPersonUsage,
+  usageCurve,
+} from "./person-usage.ts";
 
 type Creator = NonNullable<SessionsUsageResult["aggregates"]["byCreator"]>[number];
 
@@ -73,6 +79,8 @@ describe("person usage", () => {
         dates,
       ),
     ).toEqual({ creator: priya, incomplete: true });
+    expect(formatLowerBoundTokenCount(999_999)).toBe("999.9K");
+    expect(formatLowerBoundTokenCount(1_000_000)).toBe("1M");
     expect(
       findPersonUsage(
         {
@@ -190,6 +198,7 @@ describe("person usage", () => {
     const responses: Array<() => Promise<unknown>> = [
       emptyIncomplete,
       emptyIncomplete,
+      emptyIncomplete,
       () =>
         Promise.resolve({
           startDate: dates[0],
@@ -206,7 +215,9 @@ describe("person usage", () => {
           cacheStatus: { status: "fresh", cachedFiles: 3, pendingFiles: 0, staleFiles: 0 },
         }),
     ];
-    const request = vi.fn(() => responses.shift()!());
+    const request = vi.fn((_method: string, _params: Record<string, unknown>) =>
+      responses.shift()!(),
+    );
     const owner = createPersonUsageOwner({
       client: { request } as unknown as GatewayBrowserClient,
       personId: "profile-priya",
@@ -218,6 +229,17 @@ describe("person usage", () => {
         expect(request).toHaveBeenCalledTimes(2);
       });
       expect(owner.read()).toEqual({ status: "loading" });
+
+      snapshot = {
+        usagePublications: { main: { usageUpdatedAt: 50, committedAt: 50 } },
+      } as unknown as ApplicationGatewaySnapshot;
+      listeners.forEach((listener) => listener(snapshot));
+      await vi.waitFor(() => {
+        expect(request).toHaveBeenCalledTimes(3);
+      });
+      expect(
+        request.mock.calls.filter(([, params]) => params.projection === "overview"),
+      ).toHaveLength(1);
 
       snapshot = {
         usagePublications: { main: { usageUpdatedAt: 100, committedAt: 100 } },
@@ -236,7 +258,7 @@ describe("person usage", () => {
       } as unknown as ApplicationGatewaySnapshot;
       listeners.forEach((listener) => listener(snapshot));
       await vi.waitFor(() => {
-        expect(request).toHaveBeenCalledTimes(4);
+        expect(request).toHaveBeenCalledTimes(5);
       });
       expect(owner.read()).toEqual({
         status: "ready",

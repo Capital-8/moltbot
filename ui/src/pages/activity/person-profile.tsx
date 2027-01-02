@@ -30,6 +30,7 @@ import { accessPageHref } from "../access/access-location.ts";
 import { roleName } from "../access/people-format.ts";
 import { createPersonUsageOwner } from "./person-usage-owner.ts";
 import {
+  formatLowerBoundTokenCount,
   PERSON_USAGE_REPORT_DAYS,
   periodDates,
   projectPersonUsage,
@@ -325,8 +326,11 @@ function UsageSummary(props: {
   const parts = createMemo(() => {
     getLocale();
     const prefix = props.incomplete ? "≥" : "";
+    const formattedTokens = props.incomplete
+      ? formatLowerBoundTokenCount(props.usage.tokens)
+      : formatCompactTokenCount(props.usage.tokens);
     const tokens = t("activity.profile.tokens", {
-      count: `${prefix}${formatCompactTokenCount(props.usage.tokens)}`,
+      count: `${prefix}${formattedTokens}`,
     });
     const sessions = t(
       props.usage.sessions === 1 ? "activity.profile.sessionOne" : "activity.profile.sessions",
@@ -369,6 +373,7 @@ function UsageSummary(props: {
               <button
                 type="button"
                 class="activity-feed__note-action"
+                aria-label={`${t("activity.profile.usage")} — ${t("common.retry")}`}
                 onClick={() => props.onRetry()}
               >
                 {t("common.retry")}
@@ -694,6 +699,7 @@ export function PersonUsageBlock(props: {
                   <button
                     type="button"
                     class="activity-feed__note-action"
+                    aria-label={`${t("activity.profile.usage")} — ${t("common.retry")}`}
                     onClick={() => reader()?.owner.retry()}
                   >
                     {t("common.retry")}

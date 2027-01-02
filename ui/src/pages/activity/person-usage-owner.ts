@@ -37,6 +37,7 @@ export function createPersonUsageOwner(params: {
   let pollTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
   let deferredRefresh = false;
   let awaitingCreator = false;
+  let triedOverviewFallback = false;
   const initialPublication = resolveUsagePublication(gateway.snapshot.usagePublications);
   let lastCommittedAt = initialPublication.committedAt;
   let lastFailedAt = Math.max(
@@ -117,7 +118,12 @@ export function createPersonUsageOwner(params: {
         return;
       }
       let parsed = findPersonUsage(result, personId, dates);
-      if (state.status !== "ready" && (!parsed || (parsed.incomplete && !parsed.creator))) {
+      if (
+        !triedOverviewFallback &&
+        state.status !== "ready" &&
+        (!parsed || (parsed.incomplete && !parsed.creator))
+      ) {
+        triedOverviewFallback = true;
         const retry = await requestSessionUsage(
           client,
           {
@@ -136,6 +142,12 @@ export function createPersonUsageOwner(params: {
       }
       inFlight = false;
       if (!parsed) {
+        if (deferredRefresh) {
+          if (isVisible()) {
+            void load();
+          }
+          return;
+        }
         awaitingCreator = false;
         if (state.status === "ready") {
           state = { status: "ready", report: state.report, updating: false };
@@ -170,7 +182,7 @@ export function createPersonUsageOwner(params: {
             notify();
           }
         } else {
-          awaitingCreator = false;
+          awaitingCreator = true;
           state = { status: "error" };
           notify();
           return;
@@ -192,6 +204,12 @@ export function createPersonUsageOwner(params: {
         return;
       }
       inFlight = false;
+      if (deferredRefresh) {
+        if (isVisible()) {
+          void load();
+        }
+        return;
+      }
       awaitingCreator = false;
       if (state.status === "ready") {
         state = { status: "ready", report: state.report, updating: false };
@@ -227,6 +245,9 @@ export function createPersonUsageOwner(params: {
       clearTimer();
       if (state.status === "ready" && !state.updating) {
         state = { status: "ready", report: state.report, updating: true };
+        notify();
+      } else if (state.status === "error" && awaitingCreator) {
+        state = { status: "loading" };
         notify();
       }
       if (inFlight || !isVisible()) {
@@ -278,6 +299,7 @@ export function createPersonUsageOwner(params: {
       pollAttempts = 0;
       deferredRefresh = false;
       awaitingCreator = false;
+      triedOverviewFallback = false;
       state =
         state.status === "ready"
           ? { status: "ready", report: state.report, updating: true }
