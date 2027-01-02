@@ -500,6 +500,7 @@ div.shell.shell--onboarding {
 }
 
 .content--cron .lazy-view-state--route {
+  width: auto;
   margin: calc(-16px - var(--shell-topbar-height)) -20px 0;
 }
 
