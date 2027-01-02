@@ -68,6 +68,7 @@ import {
 import {
   hasMediaGenerationCustodyObligation,
   retainBlockedMediaCompletion,
+  retainFailedMediaNotice,
   wakeMediaGenerationTaskCompletion,
   type MediaGenerationCompletionWakeOutcome,
   type MediaGenerationTaskHandle,
@@ -470,6 +471,7 @@ export function scheduleMediaGenerationTaskCompletion(params: {
         clearMediaGenerationTaskRunContext(params.handle);
         return;
       }
+      let reported = false;
       try {
         const wakeOutcome = await wakeMediaGenerationTaskCompletionWithRetry({
           handle: params.handle,
@@ -481,11 +483,19 @@ export function scheduleMediaGenerationTaskCompletion(params: {
               result: formatToolErrorMessage(error),
             }),
         });
-        if (wakeOutcome.status !== "delivered") {
+        reported = wakeOutcome.status === "delivered";
+        if (!reported) {
           reportFailure(`${params.toolName} failure completion delivery was not confirmed`);
         }
       } catch (wakeError) {
         reportFailure(`${params.toolName} failure wake failed`, { error: wakeError });
+      }
+      if (!reported) {
+        try {
+          await retainFailedMediaNotice(params.handle, params.toolName);
+        } catch (retainError) {
+          reportFailure(`${params.toolName} failure notice failed`, { error: retainError });
+        }
       }
       params.lifecycle.failTaskRun({ handle: params.handle });
       return;

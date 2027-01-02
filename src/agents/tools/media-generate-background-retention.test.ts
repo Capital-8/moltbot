@@ -247,6 +247,52 @@ it.each([
     }
   });
 });
+it.each([
+  { notice: "was not delivered", delivered: false, replaced: false, lines: 1 },
+  { notice: "was delivered", delivered: true, replaced: false, lines: 0 },
+  { notice: "belongs to a replaced session", delivered: false, replaced: true, lines: 0 },
+])("records a failed generation when its notice $notice: $lines", async (scenario) => {
+  await withOpenClawTestState({ prefix: "media-failure-" }, async (state) => {
+    const { scope } = await requester(state);
+    vi.spyOn(announceDelivery, "deliverSubagentAnnouncement").mockResolvedValue({
+      delivered: scenario.delivered,
+      path: "direct",
+    });
+    const lifecycle = createMediaGenerationTaskLifecycle("image");
+    const handle = await lifecycle.createTaskRun({
+      sessionKey,
+      requesterAgentId: "main",
+      prompt: "a synthetic lighthouse",
+      requesterOrigin: { channel: "webchat" },
+    });
+    assert(handle);
+    await scheduleCompletion({
+      lifecycle,
+      handle,
+      run: async () => {
+        if (scenario.replaced) {
+          await replaceSessionEntry(scope, {
+            sessionId: "replacement-requester",
+            lifecycleRevision: "replacement-lifecycle",
+            updatedAt: Date.now(),
+          });
+        }
+        throw new Error("synthetic provider detail");
+      },
+    })();
+    expect(hasPending(sessionKey, "main")).toBe(false);
+    const events = [
+      ...(await loadTranscriptEvents({ ...scope, sessionId })),
+      ...(await loadTranscriptEvents({ ...scope, sessionId: "replacement-requester" })),
+    ];
+    const messages = events.filter((event) => isRecord(event) && event.type === "message");
+    expect(messages).toHaveLength(scenario.lines);
+    const text = JSON.stringify(messages);
+    expect(text.includes("failed: no finished file arrived.")).toBe(scenario.lines === 1);
+    expect(text).not.toContain("synthetic provider detail");
+  });
+});
+
 it("preserves peer ownership through the durable transcript", async () => {
   await withOpenClawTestState({ prefix: "media-shared-main-" }, async (state) => {
     const runKey = "agent:main:main";
