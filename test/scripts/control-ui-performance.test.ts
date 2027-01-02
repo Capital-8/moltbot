@@ -439,6 +439,25 @@ describe("Control UI performance budgets", () => {
     );
   });
 
+  it("enforces Chat and largest-script gzip independently when the base is at both limits", () => {
+    const { distDir, routeAssets } = createCliFixture();
+    const { chatBootJsGzipBytes: chat, largestJsGzipBytes: largest } =
+      CONTROL_UI_PERFORMANCE_BUDGETS;
+    const startup = collectMetrics(distDir).startup.js.gzipBytes;
+    const measure = (total: number, script: number) => {
+      routeAssets("chat", [script, ...chunks(total - startup - script)]);
+      return collectMetrics(distDir);
+    };
+    const base = measure(chat, largest);
+    expect(evaluateBudgets(base)).toEqual([]);
+    expect(evaluateBudgets(measure(chat, largest + 1), undefined, null, undefined, base)).toEqual([
+      { metric: "largest JS gzip", actual: largest + 1, limit: largest, unit: "bytes" },
+    ]);
+    expect(evaluateBudgets(measure(chat + 1, largest), undefined, null, undefined, base)).toEqual([
+      { metric: "chat boot JS gzip", actual: chat + 1, limit: chat, unit: "bytes" },
+    ]);
+  });
+
   it("allows CSS consolidation but rejects total growth beyond fixed ceilings", () => {
     const { distDir, writeAsset } = createStartupFixture();
     writeAsset("shared.css", 4_000, 2_000);
