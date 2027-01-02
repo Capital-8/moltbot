@@ -37,8 +37,12 @@ it("reveals identity and following settings before preferences finish, then enab
     id: modelAccountProfile.id,
     name: "Ada",
   });
-  harness.emitHello(gatewayHelloForMethods([], ["operator.write"]));
-  harness.emitSnapshot({ phase: "connecting", selfUser: undefined, offlineStable: false });
+  harness.emitSnapshot({
+    phase: "connecting",
+    hello: null,
+    selfUser: undefined,
+    offlineStable: false,
+  });
   const page = mountProfilePage(harness.context);
   const refresh = page.querySelector<HTMLButtonElement>(".profile-refresh");
   expect(refresh?.disabled).toBe(true);
@@ -48,7 +52,12 @@ it("reveals identity and following settings before preferences finish, then enab
   harness.emitSnapshot({ offlineStable: true });
   await waitForSolid(() => expect(page.textContent).toContain("Your access will appear"));
   expect(page.querySelector(".profile-hero-space")).toBe(placeholder);
-  harness.emitSnapshot({ phase: "connected", selfProfileFailed: false, offlineStable: false });
+  harness.emitSnapshot({
+    phase: "connected",
+    hello: gatewayHelloForMethods([], ["operator.write"]),
+    selfProfileFailed: false,
+    offlineStable: false,
+  });
   const input = () => page.querySelector<HTMLInputElement>(".identity-name-control input");
   const personalInstructions = page.querySelector("openclaw-personal-instructions");
   try {
