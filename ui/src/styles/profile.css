@@ -66,6 +66,9 @@ openclaw-profile-page [id^="settings-profile-"] {
 }
 
 .profile-hero-space {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-5);
   font-size: var(--control-ui-text-xs);
   height: calc(2 * var(--space-5) + var(--space-2) + 2 * var(--space-1) + 72px + 26px + 1lh + 8px);
 }

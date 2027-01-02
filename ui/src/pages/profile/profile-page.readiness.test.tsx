@@ -50,13 +50,18 @@ it("reveals identity and following settings before preferences finish, then enab
       expect(request).not.toHaveBeenCalledWith("users.self", {});
       expect(page.querySelector(".profile-hero")).toBeNull();
       expect(page.querySelector(".profile-hero-space")).not.toBeNull();
-      expect(page.querySelector("#settings-profile-access")).not.toBeNull();
+      expect(page.querySelector("#settings-profile-access")).toBeNull();
       expect(page.querySelector(".settings-loading-skeleton")).not.toBeNull();
       expect(personalInstructions).not.toBeNull();
       expect(page.querySelector("openclaw-model-accounts")).toBeNull();
       expect(page.querySelector('[id="profile.usageStatistics"]')).toBeNull();
     });
-    harness.emitSnapshot({ selfUser: { id: modelAccountProfile.id, name: "Ada" } });
+    harness.emitSnapshot({ selfProfileFailed: true });
+    await waitForSolid(() => expect(page.querySelector("#settings-profile-access")).not.toBeNull());
+    harness.emitSnapshot({
+      selfProfileFailed: false,
+      selfUser: { id: modelAccountProfile.id, name: "Ada" },
+    });
     await waitForSolid(() => {
       expect(request).toHaveBeenCalledWith("users.self", {});
       expect(page.querySelector(".profile-hero__name")?.textContent).toBe("Ada");

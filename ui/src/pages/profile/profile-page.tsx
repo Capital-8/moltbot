@@ -556,7 +556,11 @@ export function ProfilePage(route: { routeData?: string | null }) {
           >
             <Show
               when={view().selfUser || !initialIdentityPending()}
-              fallback={<div class="profile-hero-space" aria-hidden="true" />}
+              fallback={
+                <div class="profile-hero-space" aria-hidden="true">
+                  <div class="skeleton profile-hero__avatar" />
+                </div>
+              }
             >
               <ProfileHero
                 row={agent()}
@@ -623,7 +627,16 @@ export function ProfilePage(route: { routeData?: string | null }) {
             />
           </Show>
           {}
-          <Show when={hasPresentation() && (!view().selfUser || !initialIdentityPending())}>
+          <Show
+            when={
+              hasPresentation() &&
+              (!initialIdentityPending() ||
+                (!view().selfUser &&
+                  (!view().canRead ||
+                    view().context.gateway.snapshot.selfProfileFailed ||
+                    route.routeData === "settings-profile-access")))
+            }
+          >
             <div id="settings-profile-access">
               <SettingsSection title={t("profilePage.access.title")}>
                 <SettingsRow
