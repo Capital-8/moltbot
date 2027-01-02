@@ -42,7 +42,7 @@ it("reveals identity and following settings before preferences finish, then enab
   const page = mountProfilePage(harness.context);
   const refresh = page.querySelector<HTMLButtonElement>(".profile-refresh");
   expect(refresh?.disabled).toBe(true);
-  harness.emitSnapshot({ phase: "connected" });
+  harness.emitSnapshot({ phase: "connected", selfProfileFailed: false });
   const input = () => page.querySelector<HTMLInputElement>(".identity-name-control input");
   const personalInstructions = page.querySelector("openclaw-personal-instructions");
   try {

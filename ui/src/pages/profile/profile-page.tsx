@@ -633,7 +633,7 @@ export function ProfilePage(route: { routeData?: string | null }) {
               (!initialIdentityPending() ||
                 (!view().selfUser &&
                   (!view().canRead ||
-                    view().context.gateway.snapshot.selfProfileFailed ||
+                    view().context.gateway.snapshot.selfProfileFailed !== false ||
                     route.routeData === "settings-profile-access")))
             }
           >
