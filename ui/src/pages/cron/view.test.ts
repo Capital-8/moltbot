@@ -35,6 +35,14 @@ function expectInvalidField(container: Element, id: string, errorId: string, mes
 }
 
 describe("cron view activity", () => {
+  it("reserves the detail column instead of offering to create a task during startup", async () => {
+    const pending = await renderView({ unresolvedJob: true, connected: false, jobsLoaded: false });
+    expect(
+      pending.querySelector('.settings-page [role="status"]')?.getAttribute("aria-label"),
+    ).toBe("Connecting");
+    expect(pending.querySelector(".cron-overview-empty")).toBeNull();
+  });
+
   it("names runs when loading more activity instead of automations", async () => {
     const pending = await renderView({ activityOpen: true, runsState: "pending" });
     expect(text(pending, testId("cron-runs-loading"))).toBe("Loading runs…");

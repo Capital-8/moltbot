@@ -167,6 +167,12 @@
   color: var(--text-strong);
 }
 
+.cron-pending-title {
+  width: min(144px, 100%);
+  height: 20px;
+  margin-block: 5px;
+}
+
 .cron-detail-header {
   display: flex;
   align-items: flex-start;

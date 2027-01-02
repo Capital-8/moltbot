@@ -33,16 +33,34 @@ export function CronView(props: CronProps) {
     props.jobsLoaded &&
     !props.listError &&
     !(props.jobs.length > 0 && sidebarListsJobs());
+  const initialRead = () =>
+    !props.jobsLoaded &&
+    !props.activityOpen &&
+    !props.listsJobs &&
+    !props.connectionStatus &&
+    !props.error &&
+    !props.statusError;
+  const PendingDetail = () => (
+    <section class="cron-page">
+      <SettingsPage>
+        <BackRow {...props} />
+        <ErrorBanner error={props.error} statusError={props.statusError} />
+        <Show when={!props.error}>
+          <div
+            class="skeleton cron-pending-title"
+            role="status"
+            aria-label={props.connected ? t("common.loading") : connectionLabel()}
+          />
+        </Show>
+      </SettingsPage>
+    </section>
+  );
   return (
     <>
-      {mode() === "overview" && props.unresolvedJob && props.connected && !props.listError ? (
-        <SettingsPage>
-          <BackRow {...props} />
-          <ErrorBanner error={props.error} statusError={props.statusError} />
-          <Show when={!props.error}>
-            <p role="status">{t("common.loading")}</p>
-          </Show>
-        </SettingsPage>
+      {mode() === "overview" &&
+      !props.listError &&
+      (initialRead() || (props.unresolvedJob && props.connected)) ? (
+        <PendingDetail />
       ) : mode() === "overview" && props.activityOpen ? (
         <ActivityView {...props} />
       ) : mode() === "overview" && props.listsJobs ? (
@@ -107,7 +125,7 @@ export function CronView(props: CronProps) {
             </div>
           )}
         >
-          <Loading fallback={<p role="status">{t("common.loading")}</p>}>
+          <Loading fallback={<PendingDetail />}>
             <DetailView {...props} mode={mode()} />
           </Loading>
         </Errored>
