@@ -13,9 +13,27 @@
   }
 }
 
+@keyframes chat-steer-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .chat-bubble--enter {
     animation: chat-message-enter 180ms var(--ease-out) backwards;
+  }
+
+  .chat-bubble[data-steering="true"].chat-bubble--enter,
+  .chat-bubble[data-steering="true"].chat-bubble--enter .chat-message-avatar-anchor > .chat-avatar,
+  .chat-group[data-steering="true"]:has(> .chat-group-messages > .chat-bubble--enter:first-child)
+    > .chat-avatar,
+  .chat-group[data-steering="true"]:has(> .chat-group-messages > .chat-bubble--enter:first-child)
+    > .chat-group-footer:has(.chat-send-status) {
+    animation: chat-steer-enter 150ms var(--ease-out) backwards;
   }
 }
 
@@ -407,6 +425,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
   pointer-events: auto;
+}
+
+.chat-send-status[data-send-state="steering"] {
+  color: var(--muted);
 }
 
 .chat-author-avatar {

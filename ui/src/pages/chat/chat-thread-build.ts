@@ -16,7 +16,10 @@ import {
   trimAccumulatedStreamPrefix,
 } from "../../lib/chat/chat-types.ts";
 import { stripHeartbeatTokenForDisplay } from "../../lib/chat/heartbeat-display.ts";
-import { readChatThreadMessageIdentity } from "../../lib/chat/history-message-identity.ts";
+import {
+  readChatThreadMessageIdentity,
+  userTurnRunId,
+} from "../../lib/chat/history-message-identity.ts";
 import { extractTextCached } from "../../lib/chat/message-extract.ts";
 import {
   canvasPreviewsMatch,
@@ -80,6 +83,7 @@ import {
   insertionIndexesForBounds,
   type ChatProjection,
   rawMessageTimestamp,
+  readPendingSendStatus,
   insertChatItemsByTimestamp,
   sanitizeStreamText,
   timestampAfterVisibleItems,
@@ -842,10 +846,12 @@ export function buildChatItems(
   const initialHistoryLoad =
     props.stream === null && props.loading === true && !hasContentBeforeProgress;
   const hasEmptyLiveStream = props.stream !== null && props.stream.trim().length === 0;
+  const hasPendingSteering = Boolean(props.steeringInputs?.length);
   const showWorkingIndicator =
-    !props.runFinalizing &&
+    (!props.runFinalizing || hasPendingSteering) &&
     (!compaction || compaction.phase === "complete") &&
     ((props.runWorking === true && !initialHistoryLoad) ||
+      (props.runActive === true && hasPendingSteering && !initialHistoryLoad) ||
       hasEmptyLiveStream ||
       queuedSends.some(
         (item) =>
@@ -890,6 +896,85 @@ export function buildChatItems(
   for (const { item, bounds } of widgetTails) {
     items.splice(insertionIndexesForBounds(items, bounds).maximum, 0, item);
   }
+  const stampSteerTarget = (message: unknown, targetRunId: string): unknown => {
+    if (steerTargetRunId(message)) {
+      return message;
+    }
+    const record = asRecord(message);
+    if (!record) {
+      return message;
+    }
+    const meta = asRecord(record["__openclaw"]);
+    return {
+      ...record,
+      __openclaw: {
+        ...meta,
+        steerTargetRunId: targetRunId,
+      },
+    };
+  };
+  if (props.steeringInputs?.length) {
+    const itemIndexByKey = new Map(items.map((item, index) => [item.key, index]));
+    const steeringMessages = props.steeringInputs.map((input) =>
+      currentRunId ? stampSteerTarget(input.message, currentRunId) : input.message,
+    );
+    const steeringItems = buildMessageItems(steeringMessages);
+    for (const steeringItem of steeringItems) {
+      const existingIndex = itemIndexByKey.get(steeringItem.key);
+      if (existingIndex !== undefined) {
+        const target = steerTargetRunId(steeringItem.message) ?? currentRunId;
+        const existing = items[existingIndex];
+        if (target && existing?.kind === "message" && !steerTargetRunId(existing.message)) {
+          items[existingIndex] = {
+            ...existing,
+            message: stampSteerTarget(existing.message, target),
+          };
+        }
+        continue;
+      }
+      hideSearchMiss(steeringItem.message, steeringItem.key);
+      itemIndexByKey.set(steeringItem.key, items.length);
+      items.push(steeringItem);
+    }
+  }
+  if (props.runActive === true && currentRunId) {
+    const canAdoptSteerTarget = (
+      item: ChatItem | undefined,
+    ): item is Extract<ChatItem, { kind: "message" }> =>
+      item?.kind === "message" &&
+      !steerTargetRunId(item.message) &&
+      readSessionMessageIdentity(item.message)?.role === "user" &&
+      persistedMessageEntryId(item.message) !== null &&
+      userTurnRunId(item.message) !== currentRunId;
+    for (let index = 1; index < items.length; index += 1) {
+      const previous = items[index - 1];
+      const current = items[index];
+      if (
+        previous?.kind === "message" &&
+        steerTargetRunId(previous.message) === currentRunId &&
+        canAdoptSteerTarget(current)
+      ) {
+        items[index] = {
+          ...current,
+          message: stampSteerTarget(current.message, currentRunId),
+        };
+      }
+    }
+    for (let index = items.length - 2; index >= 0; index -= 1) {
+      const next = items[index + 1];
+      const current = items[index];
+      if (
+        next?.kind === "message" &&
+        steerTargetRunId(next.message) === currentRunId &&
+        canAdoptSteerTarget(current)
+      ) {
+        items[index] = {
+          ...current,
+          message: stampSteerTarget(current.message, currentRunId),
+        };
+      }
+    }
+  }
   let streamOnset: Extract<ChatItem, { kind: "stream" }> | undefined;
   if (showWorkingIndicator) {
     const workingProgress = resolveProgress();
@@ -908,7 +993,8 @@ export function buildChatItems(
     const isRead = (item: ChatItem) =>
       isInput(item) &&
       item.kind === "message" &&
-      (steerTargetRunId(item.message) === currentRunId ||
+      (readPendingSendStatus(item.message)?.state === "steering" ||
+        steerTargetRunId(item.message) === currentRunId ||
         (answered < 0 && persistedMessageEntryId(item.message) !== null));
     const unread = following.findIndex((item) => !isRead(item));
     const progressIndex = unread < 0 ? items.length : contentEnd + unread;
